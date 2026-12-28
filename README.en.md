@@ -6,10 +6,12 @@ A port of the Windows program [Deskland](https://github.com/BLEZZ0102/Deskland)
 to Linux Mint (Cinnamon / X11). Deskland draws adaptive wallpaper: the scene
 reacts to the positions of your desktop icons.
 
-**Status:** functional version **v0.5.0** — beach, meadow, night, forest,
-**Old map** and the new **Pixel room** theme; icons stay clickable, on/off
-works repeatedly, auto-pause, a graphical theme switcher. The window title
-shows the package version.
+**Status:** functional version **v0.6.0** — nature, map and pixel-art themes
+(including **Pixel room**); icons stay clickable, on/off works repeatedly,
+auto-pause, a graphical theme switcher.
+Switcher includes theme categories (Nature/Maps/Pixel art), appearance mode
+(System/Light/Dark), an About dialog, and single-instance activation (launching
+again raises the existing window). The window title shows the package version.
 
 Measured on an ASUS Vivobook X1502ZA laptop (Intel Core i7-12700H, 14 cores /
 20 threads, 2560×1440): an active scene takes **~65% of one core, i.e. ~3.2% of
@@ -29,7 +31,7 @@ tests) — see [`docs/en/WAYLAND.md`](docs/en/WAYLAND.md).
 
 **Control panel** — the **Mintland** entry in the applications menu:
 ---
-![Mintland control panel](docs/switcher-en-v041.png)
+![Mintland control panel](docs/switcher-en-v060.png)
 ---
 **Themes** — animated previews (GIF):
 
