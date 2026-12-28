@@ -13,7 +13,8 @@ debian/mintland.desktop usr/share/applications/
 debian/mintland.svg usr/share/icons/hicolor/scalable/apps/
 README.md usr/share/doc/mintland/
 README.en.md usr/share/doc/mintland/
-LICENSE usr/share/doc/mintland/
-NOTICE usr/share/doc/mintland/
+LICENSE        usr/share/doc/mintland/
+LICENSE.GPL-3.0 usr/share/doc/mintland/
+NOTICE         usr/share/doc/mintland/
 docs/*.md usr/share/doc/mintland/
 docs/en/*.md usr/share/doc/mintland/en/

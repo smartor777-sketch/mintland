@@ -4,6 +4,40 @@ Source: https://github.com/smartor777-sketch/mintland
 
 Files: *
 Copyright: 2026 Alex <smartor777@gmail.com>
+License: MIT
+ Permission is hereby granted, free of charge, to any person obtaining a copy
+ of this software and associated documentation files (the "Software"), to deal
+ in the Software without restriction, including without limitation the rights
+ to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ copies of the Software, and to permit persons to whom the Software is
+ furnished to do so, subject to the following conditions:
+ .
+ The above copyright notice and this permission notice shall be included in all
+ copies or substantial portions of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ SOFTWARE.
+
+Files: prototype/flat.html
+       prototype/meadow.html
+       prototype/beach-palms.js
+       prototype/meadow-boy.js
+       prototype/meadow-cat.js
+       prototype/serve.mjs
+       prototype/themes.json
+       prototype/assets/*
+       prototype/thumbs/*
+Copyright: 2026 Deskland authors
+           2026 Alex <smartor777@gmail.com>
+Comment: Derived from or adapted from Deskland
+ https://github.com/BLEZZ0102/Deskland
+ Mintland modifications are distributed under GPL-3.0.
+ See NOTICE.
 License: GPL-3
  This program is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,9 +51,10 @@ License: GPL-3
  On Debian systems, the complete text of the GNU General Public
  License version 3 can be found in "/usr/share/common-licenses/GPL-3".
 
-Files: prototype/pixelroom/engine/* prototype/pixelroom/room.mjs prototype/pixelroom/ENGINE-LICENSE.txt
+Files: prototype/pixelroom.html prototype/pixelroom/*
 Copyright: 2026 NetWiis and contributors
            2026 Axel Corral (meteo-pixel-widget weather engine)
+           2026 Alex <smartor777@gmail.com> (Mintland adaptations)
 Comment: Derived from Animated-Pixel-Wallpaper
  https://github.com/NetWiis/Animated-Pixel-Wallpaper-
  and meteo-pixel-widget https://github.com/AxelCorral/meteo-pixel-widget

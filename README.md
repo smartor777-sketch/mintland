@@ -144,7 +144,7 @@ sudo apt install ../mintland_*_amd64.deb
 - `prototype/` — темы, ассеты и превью; `tools/` — запись GIF, проверка контракта темы, кадр с сеткой иконок.
 - `wall-on.sh` / `wall-off.sh` — запуск и остановка слоя (их вызывает `switcher.py`).
 - `docs/`: [`THEMES.md`](docs/THEMES.md) — как добавить тему, [`WAYLAND.md`](docs/WAYLAND.md) — план порта, [`IMPROVEMENTS.md`](docs/IMPROVEMENTS.md) — идеи и замеры, [`SAFETY.md`](docs/SAFETY.md) — контракт безопасности, [`WOLOLAND.md`](docs/WOLOLAND.md) — разбор чужого проекта, [`PAPER.md`](docs/PAPER.md) — движок объектных тем, [`OCCLUSION.md`](docs/OCCLUSION.md) — слои Cinnamon/Muffin. Английские переводы — в [`docs/en/`](docs/en/README.md).
-- [`NOTICE`](NOTICE) — атрибуция Deskland и Animated-Pixel-Wallpaper с trademark-оговоркой; [`LICENSE`](LICENSE) — GNU GPL v3.0.
+- [`NOTICE`](NOTICE) — атрибуция Deskland и Animated-Pixel-Wallpaper, список GPL-файлов и trademark-оговорка; [`LICENSE`](LICENSE) — MIT; [`LICENSE.GPL-3.0`](LICENSE.GPL-3.0) — GPL-3.0 для файлов из Deskland.
 
 ## Дорожная карта
 
@@ -158,4 +158,6 @@ sudo apt install ../mintland_*_amd64.deb
 
 ## Лицензия
 
-Mintland распространяется под **GNU GPL v3.0**; полный текст — в [`LICENSE`](LICENSE). Код и ассеты Deskland — GPL-3.0, поэтому каталог `prototype/` — производная работа и проект в целом остаётся GPL-3.0. Движок «Пиксельной комнаты» портирован из Animated-Pixel-Wallpaper (MIT); атрибуция и trademark-оговорка — в [`NOTICE`](NOTICE). Имя и иконка Deskland не используются как товарный знак — у проекта своё имя «Mintland».
+Собственный код, документация и оригинальные ассеты Mintland распространяются под **MIT** — [`LICENSE`](LICENSE). Файлы тем и ассеты, взятые или адаптированные из Deskland, остаются под **GPL-3.0** — [`LICENSE.GPL-3.0`](LICENSE.GPL-3.0); их точный список и атрибуция — в [`NOTICE`](NOTICE). Это не только картинки: к GPL-3.0-части относятся также `prototype/flat.html`, `meadow.html`, `beach-palms.js`, `meadow-boy.js`, `meadow-cat.js`, `themes.json` и `serve.mjs`. Остальные темы (`night.html`, `forest.html`, `paper.html`, `paper/`) — MIT.
+
+Движок «Пиксельной комнаты» портирован из Animated-Pixel-Wallpaper (MIT). Поскольку репозиторий и пакет содержат GPL-3.0-файлы, при распространении всей сборки целиком для них действуют требования GPL-3.0; MIT-части при этом остаются доступны по MIT. Имя и иконка Deskland не используются как товарный знак — у проекта своё имя «Mintland».

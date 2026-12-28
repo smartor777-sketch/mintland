@@ -479,9 +479,10 @@ reading the window directly gives no content. You can only judge by a screenshot
 **Preview cache.** WebKit caches files by URL; when a GIF is replaced, the card may
 show the old version. Restarting `switcher.py` helps.
 
-**Licence.** The project as a whole is under GPL-3.0 (`NOTICE`). New themes must be
-compatible with GPL-3.0. The Deskland names and logos are trademarks, they must not
-be used.
+**Licence.** Mintland's own code is MIT (`LICENSE`); files taken from or adapted
+from Deskland (listed in `NOTICE`) remain under GPL-3.0 (`LICENSE.GPL-3.0`).
+New themes and assets added to this repository must be compatible with GPL-3.0.
+The Deskland names and logos are trademarks, they must not be used.
 
 **The language of the texts.** The Russian names and labels live right in `themes.json`, in
 the fields `name`, `desc`, `label`, `hint`, `unit`, `options`. `switcher.py` takes

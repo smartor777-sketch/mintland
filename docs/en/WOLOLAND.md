@@ -29,7 +29,7 @@ Separately important: **not a single Wololand module tied to Win32 is transferab
 | Language | Rust 2024, edition 2024 |
 | GUI/rendering | GPUI 0.2 + DirectX 11 |
 | Platform | Windows 10/11, native only |
-| License | MIT (compatible with our GPL-3.0) |
+| License | MIT (compatible with the GPL-3.0 Deskland part) |
 | Size | 7,382 lines of Rust in 13 modules |
 | Themes | 10 |
 | Creation date | 10.11.2026 |
@@ -349,7 +349,7 @@ So that the picture is not one-sided.
 | Reading icons | Via someone else's process memory | Via gvfs metadata |
 | Transparency of operation | A binary without source documentation of the protocol | `THEMES.md` with a contract |
 | Tools for theme authors | CLI `render`/`simulate`/`montage` | `capture`/`test`/`preview`/`bench` |
-| Art license | Indeterminate (Microsoft art) | GPL-3.0 for everything except Deskland assets |
+| Art license | Indeterminate (Microsoft art) | MIT for Mintland code; GPL-3.0 for Deskland files |
 
 Their CLI tools, by the way, are more interesting than ours by design: `render <theme> <out.png>` draws the scene offline around sample icons, `simulate <theme> [seconds]` runs the units headless and prints what they are doing. Our `preview-frame.py` does the first, but we do not have the second (running the animation without a screen).
 

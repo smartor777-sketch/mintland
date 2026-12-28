@@ -1,32 +1,58 @@
 Mintland
 =======
 
-Mintland is an independent Linux port of the adaptive-wallpaper idea from
-Deskland. It is not affiliated with, sponsored by, or endorsed by the
-Deskland authors.
+Mintland is an independent Linux project inspired by Deskland. It is not
+affiliated with, sponsored by, or endorsed by the Deskland authors.
 
-This repository includes code and theme assets derived from Deskland:
+Licensing
+---------
+
+Original Mintland code, scripts, documentation and original assets are
+licensed under the MIT License — see `LICENSE`.
+
+Some theme files and assets were taken from or adapted from Deskland:
 
     https://github.com/BLEZZ0102/Deskland
 
-Deskland is licensed under the GNU General Public License, version 3.
-The `prototype/` directory in this repository is a modified/adapted copy of
-Deskland's theme code and assets and remains under GPL-3.0. Because the
-project is distributed as a combined work, Mintland as a whole is licensed
-under GPL-3.0 as well. See `LICENSE` for the full license text.
+Deskland is licensed under the GNU General Public License, version 3
+(Copyright (C) 2026 Deskland authors). The following files remain under
+GPL-3.0; the full license text is in `LICENSE.GPL-3.0`:
+
+  - prototype/flat.html
+  - prototype/meadow.html
+  - prototype/beach-palms.js
+  - prototype/meadow-boy.js
+  - prototype/meadow-cat.js
+  - prototype/serve.mjs
+  - prototype/themes.json
+  - prototype/assets/ (PNG sprites taken from Deskland)
+  - prototype/thumbs/ (theme thumbnails from Deskland; night.webp was added
+    by Mintland and is distributed under GPL-3.0 as part of this directory)
+
+Mintland modifications to those files are also distributed under GPL-3.0.
+
+Because the repository and package combine MIT-licensed and GPL-3.0-licensed
+files, redistribution of the combined work as a whole must comply with
+GPL-3.0 for the GPL-3.0 files listed above. The remaining files stay
+available under the MIT License.
+
+All other files under prototype/ (including night.html, forest.html,
+paper.html, paper/, and pixelroom.html with pixelroom/) are original Mintland
+work or MIT-licensed third-party work, covered by the MIT License unless a
+different license is stated in the file itself.
 
 The Deskland name, logo and application icon are trademarks of their
 respective owners and are not licensed under the GPL. Mintland uses its own
 name and does not claim to be an official Deskland release.
 
 The "Pixel room" theme (prototype/pixelroom.html and prototype/pixelroom/)
-includes code and scene renderer derived from Animated-Pixel-Wallpaper by
+includes code and a scene renderer derived from Animated-Pixel-Wallpaper by
 NetWiis:
 
     https://github.com/NetWiis/Animated-Pixel-Wallpaper-
 
 Animated-Pixel-Wallpaper is licensed under the MIT License; its pixel-art
 weather landscape engine is based on meteo-pixel-widget by Axel Corral
-(https://github.com/AxelCorral/meteo-pixel-widget). The original MIT license
-text is kept in prototype/pixelroom/ENGINE-LICENSE.txt. Weather data comes
-from Open-Meteo (https://open-meteo.com/).
+(https://github.com/AxelCorral/meteo-pixel-widget), also MIT. The original
+MIT notice is kept in prototype/pixelroom/ENGINE-LICENSE.txt. Weather data
+comes from Open-Meteo (https://open-meteo.com/).

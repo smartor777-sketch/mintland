@@ -103,7 +103,9 @@ Our approach — **own art** — removes all three restrictions. The price: it h
 
 ### 2.3. Licences for our project
 
-Mintland is distributed under GPL-3.0. That means the assets must be compatible:
+Mintland is distributed under MIT (`LICENSE`), but the repository retains
+GPL-3.0 files from Deskland (listed in `NOTICE`). Therefore new assets must be
+compatible with GPL-3.0 if they are distributed together with the repository:
 
 | Licence | Compatible with GPL-3.0 | Comment |
 |---|---|---|
@@ -114,7 +116,7 @@ Mintland is distributed under GPL-3.0. That means the assets must be compatible:
 | CC BY-NC, "personal use only" | **No** | Exclude entirely |
 | Art from games | **No** | Exclude entirely |
 
-**Project rule:** no licences with a "non-commercial" or "personal use only" restriction. Even if the theme itself is free, GPL-3.0 does not allow this.
+**Project rule:** no licences with a "non-commercial" or "personal use only" restriction — such assets are incompatible with the GPL-3.0 part of the repository. Even if the theme itself is free, it cannot be added to the repository.
 
 ---
 

@@ -140,7 +140,7 @@ The Dark Mode applet owns the dconf keys (including the `picture-uri` wallpaper)
 - `prototype/` — themes, assets and previews; `tools/` — GIF capture, theme contract check, icon grid frame.
 - `wall-on.sh` / `wall-off.sh` — start and stop the layer (called by `switcher.py`).
 - `docs/`: [`THEMES.md`](docs/en/THEMES.md) — how to add a theme, [`WAYLAND.md`](docs/en/WAYLAND.md) — port plan, [`IMPROVEMENTS.md`](docs/en/IMPROVEMENTS.md) — ideas and measurements, [`SAFETY.md`](docs/en/SAFETY.md) — safety contract, [`WOLOLAND.md`](docs/en/WOLOLAND.md) — analysis of another project, [`PAPER.md`](docs/en/PAPER.md) — object theme engine, [`OCCLUSION.md`](docs/en/OCCLUSION.md) — Cinnamon/Muffin layers. Russian originals are in [`docs/`](docs/). Index — [`docs/en/README.md`](docs/en/README.md).
-- [`NOTICE`](NOTICE) — Deskland and Animated-Pixel-Wallpaper attribution with trademark notice; [`LICENSE`](LICENSE) — GNU GPL v3.0.
+- [`NOTICE`](NOTICE) — Deskland and Animated-Pixel-Wallpaper attribution, the list of GPL files and the trademark notice; [`LICENSE`](LICENSE) — MIT; [`LICENSE.GPL-3.0`](LICENSE.GPL-3.0) — GPL-3.0 for Deskland-derived files.
 
 ## Roadmap
 
@@ -154,4 +154,6 @@ Next:
 
 ## Licence
 
-Mintland is distributed under **GNU GPL v3.0**; the full text is in [`LICENSE`](LICENSE). Deskland code and assets are GPL-3.0, so the `prototype/` directory is a derivative work and the project as a whole stays GPL-3.0. The Pixel room scene engine is ported from Animated-Pixel-Wallpaper (MIT); attribution and the trademark notice are in [`NOTICE`](NOTICE). The Deskland name and icon are not used as trademarks — the project uses its own name, “Mintland”.
+Mintland's own code, documentation and original assets are licensed under the **MIT License** — [`LICENSE`](LICENSE). Theme files and assets taken from or adapted from Deskland remain under **GPL-3.0** — [`LICENSE.GPL-3.0`](LICENSE.GPL-3.0); the exact list and attribution are in [`NOTICE`](NOTICE). This is not only images: the GPL-3.0 part also includes `prototype/flat.html`, `meadow.html`, `beach-palms.js`, `meadow-boy.js`, `meadow-cat.js`, `themes.json` and `serve.mjs`. The other themes (`night.html`, `forest.html`, `paper.html`, `paper/`) are MIT.
+
+The Pixel room engine is ported from Animated-Pixel-Wallpaper (MIT). Because the repository and package contain GPL-3.0 files, distributing the whole build must comply with GPL-3.0 for those files; the MIT parts remain available under MIT. The Deskland name and icon are not used as trademarks — the project uses its own name, “Mintland”.
