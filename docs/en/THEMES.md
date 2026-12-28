@@ -60,6 +60,7 @@ Assets (`prototype/assets/*.png`) — only if the scene uses them.
 | Meadow | `prototype/meadow.html` | WebGL2: clouds around the icons, a boy with a kite, a kitten |
 | Night | `prototype/night.html` | Canvas 2D without a single asset file: stars, aurora, mist, halos around the icons |
 | Forest | `prototype/forest.html` | WebGL2 ground with a canvas 2D layer on top: trees of seven kinds, drawn in code; clearings around the icons |
+| Pixel room | `prototype/pixelroom.html` | Canvas 2D, ES modules in `prototype/pixelroom/`: 480×270 pixel art at 6 FPS, Open-Meteo weather and time of day behind the window, a warm halo around icons; a pixel-art sign button in the bottom-right ("Icons: ON/OFF") shows/hides the icons |
 
 Another 11 themes in `themes.json` have `status: "locked"` — there are no HTML scenes for them.
 These are not "disabled" themes but blanks from Deskland: they only have a thumbnail.
@@ -98,11 +99,25 @@ to use it.
 | `settings` | `v: {key: value}` | Theme parameters. A partial update, not the full set |
 | `reset` | `v: {…}` | Reset to the default values |
 | `pause` | `v: bool` | `true` — there is a maximized or fullscreen window on screen, the animation must stop |
+| `lang` | `v: 'ru' \| 'en'` | Optional. Theme caption language (from the switcher settings). Without this message the page uses `?lang=` from the URL or `navigator.language` |
+| `workarea` | `v: [x, y, w, h]` | Optional. Monitor work area without panels, in **physical** pixels relative to the layer window. Sent right after `ready`; when there is no host (previews, `?freeze=1`), the theme treats the whole window as the work area |
 
 ### 2.3. Messages: page → host
 
-One: the string `ready`, when the page is ready to receive messages. The host uses it to
-start polling icons and pause.
+One is required: the string `ready`, when the page is ready to receive messages. The host
+uses it to start polling icons and pause.
+
+Optional extensions (as a JSON string; a host that does not know them simply ignores
+them, so a theme must work without them too):
+
+| Message | Fields | Meaning |
+|---|---|---|
+| `button` | `r: [l,t,r,b]` | The rectangle of the theme's own button in **physical** pixels of the layer window. The host sets the layer's input region to exactly this rectangle and cuts the same rectangle out of the `nemo-desktop` icon window's input region: a click on the button reaches the scene, other clicks reach the icons |
+| `toggle-icons` | — | Toggle desktop icon visibility. The host unmaps/maps the `nemo-desktop` window and sends an updated `icons` message with the new `vis` |
+
+While icons are hidden the host still sends their rectangles in `r`
+(`vis: false`), so the theme can keep its button off the icons.
+On a theme switch and on exit the host removes the shapes and restores the icons.
 
 ### 2.4. Responsibilities of the page
 

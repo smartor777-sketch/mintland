@@ -15,6 +15,7 @@
 import json
 import os
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -218,6 +219,11 @@ THEME_INFO = {
         "desc": "Плотная рисованная карта: замки, леса, горы, реки и озёра.",
         "thumb": "docs/theme-worldmap.gif",
     },
+    "pixelroom": {
+        "name": "Пиксельная комната",
+        "desc": "Пиксель-арт комната с видом на улицу: погода, время суток и кот на столе.",
+        "thumb": "docs/theme-pixelroom.gif",
+    },
 }
 
 GROUP_LABELS = {
@@ -226,6 +232,7 @@ GROUP_LABELS = {
     "night": ["Иконки", "Небо", "Туман", "Воздух"],
     "forest": ["Лес"],
     "worldmap": ["Карта"],
+    "pixelroom": ["Погода и вид", "Иконки"],
 }
 
 PARAM_LABELS = {
@@ -265,6 +272,17 @@ PARAM_LABELS = {
         "island": "Отступ вокруг иконок",
         "birds": "Птицы",
     },
+    "pixelroom": {
+        "city": "Город для погоды",
+        "citylabel": "Показывать город и температуру",
+        "place": "Вид за окном",
+        "weather": "Погода за окном",
+        "room": "Освещение комнаты",
+        "halo": "Размер свечения",
+        "halobright": "Яркость свечения",
+        "monitor": "Монитор (экран)",
+        "laptop": "Ноутбук (экран)",
+    },
 }
 
 # Наши подобранные значения по умолчанию (в themes.json у Beach 4 пальмы,
@@ -273,7 +291,22 @@ DEFAULT_OVERRIDES = {
     "beach": {"palms": 2, "kayaks": 1, "birds": 1},
 }
 
-THEME_ORDER = {"beach": 0, "meadow": 1, "night": 2, "forest": 3, "worldmap": 4}
+THEME_ORDER = {"beach": 0, "meadow": 1, "night": 2, "forest": 3, "worldmap": 4, "pixelroom": 5}
+
+# Разделы в переключателе: группируют темы по кнопкам сверху.
+THEME_CATEGORIES = [
+    {"id": "nature", "name_ru": "Природа", "name_en": "Nature"},
+    {"id": "maps", "name_ru": "Карты", "name_en": "Maps"},
+    {"id": "pixelart", "name_ru": "Пиксель-арт", "name_en": "Pixel art"},
+]
+THEME_CATEGORY = {
+    "meadow": "nature", "night": "nature", "beach": "nature",
+    "beach-turquoise": "nature", "lake": "nature", "sky": "nature",
+    "ocean": "nature", "forest": "nature", "pinkforest": "nature",
+    "lotus": "nature",
+    "map": "maps", "citymap": "maps", "worldmap": "maps", "nauticalmap": "maps",
+    "pixelroom": "pixelart",
+}
 
 # Единицы только латиницей/по-русски. Счётчики (пальмы, каяки, чайки)
 # показываем без единиц: число и так понятно.
@@ -283,6 +316,7 @@ UNIT_LABELS = {
     "night": {"halo": "px", "shoot": "шт", "fireflies": "шт"},
     "forest": {"trees": "шт", "glade": "px"},
     "worldmap": {"units": "шт", "birds": "шт"},
+    "pixelroom": {"halo": "px"},
 }
 
 
@@ -317,6 +351,11 @@ UI = {
         "off": "Слой выключен",
         "language": "Язык",
         "lang_auto": "Как в системе",
+        "appearance": "Вид",
+        "appearance_system": "Как в системе",
+        "appearance_light": "Светлый вид",
+        "appearance_dark": "Тёмный вид",
+        "about": "О программе",
         "themes_en": {},
     },
     "en": {
@@ -338,6 +377,11 @@ UI = {
         "off": "Layer is off",
         "language": "Language",
         "lang_auto": "System default",
+        "appearance": "Appearance",
+        "appearance_system": "System",
+        "appearance_light": "Light view",
+        "appearance_dark": "Dark view",
+        "about": "About",
         # Английские названия тем, описания и подписи параметров.
         # Русские лежат в themes.json — он остаётся источником истины.
         "themes_en": {
@@ -396,6 +440,30 @@ UI = {
                 },
                 "variants": {"worldmap": "Old map"},
             },
+            "pixelroom": {
+                "name": "Pixel room",
+                "desc": "A cosy pixel-art room with a big window: real weather and time of day outside, warm glow around icons.",
+                "groups": ["Weather & view", "Icons", "System stats"],
+                "params": {
+                    "city": "Weather city",
+                    "citylabel": "Show city and temperature",
+                    "place": "Window view",
+                    "weather": "Weather outside",
+                    "room": "Room lighting",
+                    "halo": "Glow size",
+                    "halobright": "Glow brightness",
+                    "monitor": "Monitor screen",
+                    "laptop": "Laptop screen",
+                },
+                "options": {
+                    "city": ["My city (auto)", "Moscow", "Saint Petersburg", "Minsk", "Almaty", "Paris", "London", "Berlin", "Rome", "Istanbul", "New York", "Tokyo", "Seoul", "Kyoto", "Dubai", "Sydney"],
+                    "place": ["Auto", "Countryside", "Sea", "Beach", "Mountains", "Big city", "Railway station", "Airport", "Stadium", "Desert", "Jungle", "Moscow", "Paris", "London", "New York", "Tokyo", "Kyoto", "Seoul", "Rome", "Venice", "Istanbul", "Dubai", "Sydney", "San Francisco", "Rio de Janeiro", "Berlin", "Random"],
+                    "weather": ["Auto (forecast)", "Clear", "Partly cloudy", "Overcast", "Fog", "Rain", "Thunderstorm", "Snow", "Wind", "Random"],
+                    "room": ["Auto", "Day", "Sunset", "Night", "Rainy night"],
+                    "monitor": ["Off", "CPU", "RAM", "Disk", "Network", "Temps / battery"],
+                    "laptop": ["Off", "CPU", "RAM", "Disk", "Network", "Temps / battery"],
+                },
+            },
         },
     },
 }
@@ -404,23 +472,13 @@ SETTINGS_LANG = CONFIG_DIR / "lang"
 
 
 def detect_lang():
-    """Язык интерфейса: сохранённый выбор, иначе — из системы.
-
-    Английский — язык по умолчанию для всех локалей, кроме русской:
-    иначе англоязычный пользователь видел бы русский интерфейс. Русский
-    включается только при `ru_*`. Сохранённый выбор пользователя важнее
-    системной локали.
-    """
+    """Язык интерфейса: сохранённый выбор, иначе английский по умолчанию."""
     try:
         saved = SETTINGS_LANG.read_text(encoding="utf-8").strip()
         if saved in UI:
             return saved
     except Exception:
         pass
-    loc = (os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES")
-           or os.environ.get("LANG") or "").lower()
-    if loc.startswith("ru"):
-        return "ru"
     return "en"
 
 
@@ -450,6 +508,7 @@ def load_state(themes):
     state = {
         "version": 1,
         "theme": themes[0]["id"] if themes else "beach",
+        "ui_mode": "system",
         "params": {t["id"]: theme_defaults(t) for t in themes},
     }
     try:
@@ -459,6 +518,9 @@ def load_state(themes):
     tid = data.get("theme")
     if tid in state["params"]:
         state["theme"] = tid
+    ui_mode = data.get("ui_mode")
+    if ui_mode in ("system", "light", "dark"):
+        state["ui_mode"] = ui_mode
     saved = data.get("params")
     if isinstance(saved, dict):
         for theme_id, vals in saved.items():
@@ -476,7 +538,7 @@ def save_state(state):
     os.replace(tmp, SETTINGS)
 
 
-def write_control(state, theme_id, themes):
+def write_control(state, theme_id, themes, lang=None):
     theme = next((t for t in themes if t["id"] == theme_id), None)
     if theme is None:
         return
@@ -486,6 +548,7 @@ def write_control(state, theme_id, themes):
         "theme": theme_id,
         "html": str((PROTO / theme["page"]).resolve()),
         "params": params,
+        "lang": lang if lang in UI else detect_lang(),
     }
     RUN.mkdir(parents=True, exist_ok=True)
     tmp = CONTROL.with_suffix(".tmp")
@@ -639,6 +702,15 @@ class Switcher(Gtk.Window):
         version = app_version()
         title = "Mintland v" + version if version else "Mintland"
         super().__init__(title=title)
+        try:
+            GLib.set_prgname("mintland")
+            GLib.set_application_name("Mintland")
+        except Exception:
+            pass
+        try:
+            self.set_wmclass("mintland", "Mintland")
+        except Exception:
+            pass
         self.lang = detect_lang()
         self.themes = themes
         self.theme_by_id = {t["id"]: t for t in themes}
@@ -654,7 +726,7 @@ class Switcher(Gtk.Window):
         self.set_default_size(1160, 636)
         self.set_position(Gtk.WindowPosition.CENTER)
         self.set_border_width(12)
-        self.set_icon_name("preferences-desktop-wallpaper")
+        self.set_icon_name("mintland")
         self.connect("destroy", Gtk.main_quit)
 
         self._install_css()
@@ -667,10 +739,110 @@ class Switcher(Gtk.Window):
     # ---------- внешний вид ----------
 
     def _install_css(self):
-        css = b"""
+        settings = Gtk.Settings.get_default()
+        try:
+            self._system_prefers_dark = bool(
+                settings.get_property("gtk-application-prefer-dark-theme"))
+        except Exception:
+            self._system_prefers_dark = False
+        self._css_provider = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), self._css_provider,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        # Следим за системной темой, чтобы режим "Как в системе" обновлялся.
+        try:
+            settings.connect("notify::gtk-application-prefer-dark-theme", self._on_system_theme_changed)
+            settings.connect("notify::gtk-theme-name", self._on_system_theme_changed)
+        except Exception:
+            pass
+        self._apply_appearance()
+
+    def _on_system_theme_changed(self, *_args):
+        if getattr(self, "_applying_appearance", False):
+            return
+        mode = self.state.get("ui_mode", "system")
+        # В ручных режимах тоже пере-применяем, чтобы системное переключение
+        # не перетягивало вид программы.
+        if mode in ("system", "light", "dark"):
+            self._apply_appearance()
+
+    def _apply_appearance(self):
+        if getattr(self, "_applying_appearance", False):
+            return
+        self._applying_appearance = True
+        try:
+            self._apply_appearance_inner()
+        finally:
+            self._applying_appearance = False
+
+    def _apply_appearance_inner(self):
+        mode = self.state.get("ui_mode", "system")
+        settings = Gtk.Settings.get_default()
+        if mode == "dark":
+            settings.set_property("gtk-application-prefer-dark-theme", True)
+            cream = ""
+            tab_bg = "#3a3a3a"
+            tab_dot = "alpha(#9a9a9a, 0.35)"
+            tab_border = "#6a6a6a"
+            tab_fg = "#e6e6e6"
+        elif mode == "light":
+            settings.set_property("gtk-application-prefer-dark-theme", False)
+            cream = """
+            window { background-color: #fbf6ea; color: #2b2b2b; }
+            label, button, combobox, combobox * , entry, entry * { color: #2b2b2b; }
+            .hint { color: #5a5a5a; }
+            """
+            tab_bg = "#f3e8dd"
+            tab_dot = "alpha(#b88a6a, 0.45)"
+            tab_border = "#b58a6a"
+            tab_fg = "#3a2a1f"
+        else:
+            # system: не трогаем prefer-dark-theme, только читаем
+            try:
+                prefers_dark = bool(settings.get_property("gtk-application-prefer-dark-theme"))
+            except Exception:
+                prefers_dark = getattr(self, "_system_prefers_dark", False)
+            try:
+                theme_name = (settings.get_property("gtk-theme-name") or "").lower()
+                if "dark" in theme_name:
+                    prefers_dark = True
+            except Exception:
+                pass
+            cream = ""
+            if prefers_dark:
+                tab_bg = "#3a3a3a"
+                tab_dot = "alpha(#9a9a9a, 0.35)"
+                tab_border = "#6a6a6a"
+                tab_fg = "#e6e6e6"
+            else:
+                tab_bg = "#f3e8dd"
+                tab_dot = "alpha(#b88a6a, 0.45)"
+                tab_border = "#b58a6a"
+                tab_fg = "#3a2a1f"
+        css = """
+        %s
+        .tab-button {
+            padding: 6px 10px;
+            border-radius: 8px;
+            border: 1px solid %s;
+            background-color: %s;
+            color: %s;
+            background-image: radial-gradient(%s 0.8px, transparent 0.8px);
+            background-size: 6px 6px;
+        }
+        .tab-button.active {
+            font-weight: bold;
+            background-color: alpha(#3584e4, 0.18);
+            background-image: none;
+            border-color: #3584e4;
+        }
+        .on-button { background: #c9f2c9; color: #1f5a2a; border-color: #9fd89f; }
+        .on-button:hover { background: #b9eab9; }
+        .off-button { background: #f7d6de; color: #7a2e43; border-color: #e8b7c5; }
+        .off-button:hover { background: #f2c8d3; }
         .theme-card {
             padding: 8px;
-            border: 2px solid transparent;
+            border: 1px solid #8b6a4f;
             border-radius: 12px;
             background-image: none;
             box-shadow: none;
@@ -681,43 +853,62 @@ class Switcher(Gtk.Window):
             background-color: alpha(#3584e4, 0.12);
         }
         .group-title { font-weight: bold; margin-top: 6px; }
-        .param-label { font-size: 92%; }
+        .param-label { font-size: 92%%; }
         .value-label { font-feature-settings: "tnum"; }
-        .hint { font-size: 85%; opacity: 0.7; }
-        """
-        provider = Gtk.CssProvider()
-        provider.load_from_data(css)
-        Gtk.StyleContext.add_provider_for_screen(
-            Gdk.Screen.get_default(), provider,
-            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        .hint { font-size: 85%%; opacity: 0.7; }
+        """ % (cream, tab_border, tab_bg, tab_fg, tab_dot)
+        self._css_provider.load_from_data(css.encode("utf-8"))
 
     def _build_ui(self):
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self.add(outer)
 
-        # статус + кнопки
+        # верхняя строка: кнопки справа, статус под ними
         status_row = Gtk.Box(spacing=8)
-        self.status_label = Gtk.Label(label=t(self.lang, "checking"))
-        self.status_label.set_xalign(0)
-        status_row.pack_start(self.status_label, True, True, 0)
+        left_spacer = Gtk.Label(label="")
+        status_row.pack_start(left_spacer, True, True, 0)
 
-        self.start_btn = Gtk.Button(label=t(self.lang, "layer_on"))
-        self.stop_btn = Gtk.Button(label=t(self.lang, "layer_off"))
-        self.start_btn.connect("clicked", self._on_start)
-        self.stop_btn.connect("clicked", self._on_stop)
-        status_row.pack_end(self.stop_btn, False, False, 0)
-        status_row.pack_end(self.start_btn, False, False, 0)
+        right_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        btn_row = Gtk.Box(spacing=8)
 
-        # Язык интерфейса. Стоит справа в строке состояния: это редкая
-        # настройка, и она не должна отнимать место у главного.
         self.lang_btn = Gtk.ComboBoxText()
         self.lang_btn.append("ru", "Русский")
         self.lang_btn.append("en", "English")
         self.lang_btn.set_active_id(self.lang)
         self.lang_btn.set_tooltip_text(t(self.lang, "language"))
         self.lang_btn.connect("changed", self._on_lang)
-        status_row.pack_end(self.lang_btn, False, False, 0)
+        btn_row.pack_start(self.lang_btn, False, False, 0)
 
+        self.mode_btn = Gtk.ComboBoxText()
+        self.mode_btn.append("system", t(self.lang, "appearance_system"))
+        self.mode_btn.append("light", t(self.lang, "appearance_light"))
+        self.mode_btn.append("dark", t(self.lang, "appearance_dark"))
+        self.mode_btn.set_active_id(self.state.get("ui_mode", "system"))
+        self.mode_btn.set_tooltip_text(t(self.lang, "appearance"))
+        self.mode_btn.connect("changed", self._on_ui_mode)
+        btn_row.pack_start(self.mode_btn, False, False, 0)
+
+        self.start_btn = Gtk.Button(label=t(self.lang, "layer_on"))
+        self.stop_btn = Gtk.Button(label=t(self.lang, "layer_off"))
+        self.start_btn.get_style_context().add_class("on-button")
+        self.stop_btn.get_style_context().add_class("off-button")
+        self.start_btn.connect("clicked", self._on_start)
+        self.stop_btn.connect("clicked", self._on_stop)
+        btn_row.pack_start(self.start_btn, False, False, 0)
+        btn_row.pack_start(self.stop_btn, False, False, 0)
+
+        self.about_btn = Gtk.Button(label=t(self.lang, "about"))
+        self.about_btn.connect("clicked", self._on_about)
+        btn_row.pack_start(self.about_btn, False, False, 0)
+
+        right_box.pack_start(btn_row, False, False, 0)
+
+        self.status_label = Gtk.Label(label=t(self.lang, "checking"))
+        self.status_label.set_xalign(1)
+        self.status_label.get_style_context().add_class("hint")
+        right_box.pack_start(self.status_label, False, False, 0)
+
+        status_row.pack_end(right_box, False, False, 0)
         outer.pack_start(status_row, False, False, 0)
 
         # карточки тем
@@ -726,17 +917,40 @@ class Switcher(Gtk.Window):
         self.theme_title.get_style_context().add_class("group-title")
         outer.pack_start(self.theme_title, False, False, 0)
 
-        # Карточки в горизонтальном скроллере: тем может быть сколько угодно,
-        # а минимальная ширина окна остаётся разумной. Полоса прокрутки
-        # накладывается поверх, места у карточек не отнимает.
-        theme_scroll = Gtk.ScrolledWindow()
-        theme_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
-        theme_scroll.set_overlay_scrolling(True)
-        self.theme_box = Gtk.Box(spacing=8)
-        theme_scroll.add(self.theme_box)
-        outer.pack_start(theme_scroll, False, False, 0)
+        # Разделы тем: кнопки сверху переключают каталог (как подразделы в LinFix).
+        self.active_category = THEME_CATEGORY.get(self.theme_id, "nature")
+        self.category_buttons = {}
+        cat_row = Gtk.Box(spacing=6)
+        cat_row.set_homogeneous(True)
+        outer.pack_start(cat_row, False, False, 0)
+
+        self.theme_stack = Gtk.Stack()
+        self.theme_stack.set_homogeneous(False)
+        outer.pack_start(self.theme_stack, False, False, 0)
+
+        for cat in THEME_CATEGORIES:
+            label = cat["name_ru"] if self.lang == "ru" else cat["name_en"]
+            btn = Gtk.Button(label=label)
+            btn.get_style_context().add_class("tab-button")
+            btn.connect("clicked", lambda _b, cid=cat["id"]: self._set_category(cid))
+            self.category_buttons[cat["id"]] = btn
+            cat_row.pack_start(btn, True, True, 0)
+
+            row = Gtk.FlowBox()
+            row.set_selection_mode(Gtk.SelectionMode.NONE)
+            row.set_max_children_per_line(8)
+            row.set_min_children_per_line(1)
+            row.set_column_spacing(8)
+            row.set_row_spacing(8)
+            row.set_homogeneous(False)
+            self.theme_stack.add_named(row, cat["id"])
+
         for theme in self.themes:
-            self.theme_box.pack_start(self._make_theme_card(theme), False, False, 0)
+            cat_id = THEME_CATEGORY.get(theme["id"], "nature")
+            page = self.theme_stack.get_child_by_name(cat_id) or self.theme_stack.get_child_by_name("nature")
+            page.add(self._make_theme_card(theme))
+
+        self._set_category(self.active_category)
 
         outer.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 0)
 
@@ -748,8 +962,10 @@ class Switcher(Gtk.Window):
 
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_overlay_scrolling(False)
         scroll.set_vexpand(True)
         self.settings_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.settings_box.set_margin_end(8)
         scroll.add(self.settings_box)
         outer.pack_start(scroll, True, True, 0)
 
@@ -769,6 +985,21 @@ class Switcher(Gtk.Window):
         outer.pack_start(self.note_label, False, False, 0)
 
         self.show_all()
+
+
+
+    def _set_category(self, cat_id):
+        if cat_id not in self.category_buttons:
+            cat_id = "nature"
+        self.active_category = cat_id
+        if hasattr(self, "theme_stack"):
+            self.theme_stack.set_visible_child_name(cat_id)
+        for cid, btn in self.category_buttons.items():
+            ctx = btn.get_style_context()
+            if cid == cat_id:
+                ctx.add_class("active")
+            else:
+                ctx.remove_class("active")
 
     def _make_theme_card(self, theme):
         tid = theme["id"]
@@ -839,6 +1070,10 @@ class Switcher(Gtk.Window):
             return
         self.theme_id = tid
         self.state["theme"] = tid
+        # Показываем раздел выбранной темы.
+        want_cat = THEME_CATEGORY.get(tid, "nature")
+        if hasattr(self, "category_buttons") and want_cat != self.active_category:
+            self._set_category(want_cat)
         for card_id, card in self.cards.items():
             ctx = card.get_style_context()
             if card_id == tid:
@@ -994,18 +1229,30 @@ class Switcher(Gtk.Window):
         row.pack_start(label, False, False, 0)
 
         options = p.get("options")
-        if options and len(options) == 2 and p.get("default") in (0, 1):
+        is_bool = p.get("format") == "bool" or (options and len(options) == 2 and p.get("default") in (0, 1))
+        if is_bool:
             sw = Gtk.Switch()
-            sw.set_active(bool(value))
+            sw.set_active(bool(int(value)) if not isinstance(value, bool) else value)
             sw.connect("state-set", lambda w, state, t=self.theme_id, k=key: self._on_switch(w, state, t, k))
             row.pack_end(sw, False, False, 0)
             return row
 
         if options:
             combo = Gtk.ComboBoxText()
-            for opt in options:
+            opts = options
+            if self.lang != "ru":
+                en_opts = (UI.get("en", {}).get("themes_en", {})
+                             .get(self.theme_id, {}).get("options", {}))
+                if isinstance(en_opts, dict) and isinstance(en_opts.get(key), list):
+                    opts = en_opts[key]
+            for opt in opts:
                 combo.append_text(str(opt))
-            combo.set_active(int(value) if isinstance(value, int) else 0)
+            combo.set_active(int(value) if isinstance(value, int) and 0 <= int(value) < len(opts) else 0)
+            try:
+                combo.set_popup_fixed_width(True)
+                combo.set_wrap_width(2 if len(opts) > 12 else 1)
+            except Exception:
+                pass
             combo.connect("changed", lambda c, t=self.theme_id, k=key: self._on_combo(c, t, k))
             row.pack_end(combo, False, False, 0)
             return row
@@ -1078,11 +1325,87 @@ class Switcher(Gtk.Window):
 
     def _persist_now(self):
         save_state(self.state)
-        write_control(self.state, self.theme_id, self.themes)
+        write_control(self.state, self.theme_id, self.themes, self.lang)
 
     def _clear_saved(self):
         self.saved_label.set_text("")
         return False
+
+    def _on_about(self, _btn):
+        dlg = Gtk.AboutDialog(transient_for=self, modal=True)
+        dlg.set_program_name("Mintland")
+        ver = app_version()
+        if ver:
+            dlg.set_version(ver)
+        dlg.set_comments("Animated desktop wallpaper for Cinnamon/X11" if self.lang == "en"
+                         else "Анимированные обои для Cinnamon/X11")
+        dlg.set_website("https://github.com/alexkotov-dev/mintland")
+        dlg.set_website_label("GitHub")
+        dlg.set_license_type(Gtk.License.GPL_3_0)
+        try:
+            icon = Gtk.IconTheme.get_default().load_icon("mintland", 128, 0)
+            if icon:
+                dlg.set_logo(icon)
+        except Exception:
+            try:
+                dlg.set_logo_icon_name("mintland")
+            except Exception:
+                pass
+        provider = Gtk.CssProvider()
+        try:
+            provider.load_from_data(b"label { font-size: 115%; } button { font-size: 110%; }")
+            Gtk.StyleContext.add_provider_for_screen(
+                Gdk.Screen.get_default(), provider,
+                Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+        except Exception:
+            provider = None
+        # В светлом режиме при системной тёмной теме форсируем читаемый вид.
+        extra = None
+        if self.state.get("ui_mode") == "light":
+            extra = Gtk.CssProvider()
+            try:
+                extra.load_from_data(b"""
+                dialog, dialog > *, dialog box, dialog grid, dialog stack {
+                    background-color: #fbf6ea;
+                    color: #2b2b2b;
+                }
+                dialog label, dialog button, dialog button label, dialog link, dialog * {
+                    color: #2b2b2b;
+                }
+                """)
+                Gtk.StyleContext.add_provider_for_screen(
+                    Gdk.Screen.get_default(), extra,
+                    Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 2)
+            except Exception:
+                extra = None
+        dlg.run()
+        try:
+            if provider:
+                Gtk.StyleContext.remove_provider_for_screen(Gdk.Screen.get_default(), provider)
+        except Exception:
+            pass
+        try:
+            if extra:
+                Gtk.StyleContext.remove_provider_for_screen(Gdk.Screen.get_default(), extra)
+        except Exception:
+            pass
+        dlg.destroy()
+
+    def _on_ui_mode(self, combo):
+        mode = combo.get_active_id() or "system"
+        if mode not in ("system", "light", "dark"):
+            mode = "system"
+        if self.state.get("ui_mode") == mode:
+            return
+        self.state["ui_mode"] = mode
+        if mode == "system":
+            try:
+                Gtk.Settings.get_default().set_property(
+                    "gtk-application-prefer-dark-theme", getattr(self, "_system_prefers_dark", False))
+            except Exception:
+                pass
+        self._apply_appearance()
+        self._persist_now()
 
     def _on_lang(self, combo):
         """Смена языка: сохраняем выбор и перестраиваем надписи.
@@ -1100,13 +1423,34 @@ class Switcher(Gtk.Window):
             SETTINGS_LANG.write_text(code + "\n", encoding="utf-8")
         except Exception:
             pass
+        # Новый seq в control.json: работающий слой применит подписи темы
+        # (например, «Иконки: ВКЛ» / «Icons: ON») на новом языке.
+        write_control(self.state, self.theme_id, self.themes, self.lang)
 
         self.start_btn.set_label(t(self.lang, "layer_on"))
         self.stop_btn.set_label(t(self.lang, "layer_off"))
         self.reset_btn.set_label(t(self.lang, "reset"))
+        if hasattr(self, "about_btn"):
+            self.about_btn.set_label(t(self.lang, "about"))
         self.theme_title.set_text(t(self.lang, "themes"))
         self.note_label.set_text(t(self.lang, "note"))
         self.lang_btn.set_tooltip_text(t(self.lang, "language"))
+        # Режим вида интерфейса.
+        if hasattr(self, "mode_btn"):
+            cur = self.mode_btn.get_active_id() or self.state.get("ui_mode", "system")
+            self.mode_btn.handler_block_by_func(self._on_ui_mode)
+            self.mode_btn.remove_all()
+            self.mode_btn.append("system", t(self.lang, "appearance_system"))
+            self.mode_btn.append("light", t(self.lang, "appearance_light"))
+            self.mode_btn.append("dark", t(self.lang, "appearance_dark"))
+            self.mode_btn.set_active_id(cur)
+            self.mode_btn.handler_unblock_by_func(self._on_ui_mode)
+            self.mode_btn.set_tooltip_text(t(self.lang, "appearance"))
+        # Категории тем.
+        for cat in THEME_CATEGORIES:
+            btn = self.category_buttons.get(cat["id"])
+            if btn:
+                btn.set_label(cat["name_ru"] if self.lang == "ru" else cat["name_en"])
 
         # Карточки: имя, описание, подсказка.
         for tid, card in self.cards.items():
@@ -1153,6 +1497,82 @@ class Switcher(Gtk.Window):
         return True
 
 
+def _acquire_single_instance():
+    path = RUN / "switcher.sock"
+    try:
+        RUN.mkdir(parents=True, exist_ok=True)
+    except Exception:
+        pass
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        s.connect(str(path))
+        try:
+            s.sendall(b"activate\n")
+        except Exception:
+            pass
+        try:
+            s.close()
+        except Exception:
+            pass
+        return None  # already running
+    except Exception:
+        try:
+            s.close()
+        except Exception:
+            pass
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        try:
+            if path.exists():
+                path.unlink()
+        except Exception:
+            pass
+        srv.bind(str(path))
+        srv.listen(2)
+        srv.setblocking(False)
+        return srv
+    except Exception:
+        try:
+            srv.close()
+        except Exception:
+            pass
+        return False
+
+
+def _install_single_instance_handler(srv, win):
+    if not srv:
+        return
+    def _on_accept(_fd, _cond):
+        try:
+            conn, _ = srv.accept()
+        except Exception:
+            return True
+        try:
+            conn.settimeout(0.2)
+            data = conn.recv(64)
+        except Exception:
+            data = b""
+        try:
+            conn.close()
+        except Exception:
+            pass
+        if b"activate" in data:
+            try:
+                win.present()
+                win.deiconify()
+                win.get_window().focus(0)
+            except Exception:
+                try:
+                    win.present()
+                except Exception:
+                    pass
+        return True
+    try:
+        GLib.io_add_watch(srv.fileno(), GLib.IO_IN, _on_accept)
+    except Exception:
+        pass
+
+
 def main():
     themes = load_registry()
     if not themes:
@@ -1162,10 +1582,30 @@ def main():
     # дерево исходников, и можно положить ярлык на рабочий стол.
     if not (HERE / "prototype").is_dir():
         ensure_desktop_shortcut()
+
+    inst = _acquire_single_instance()
+    if inst is None:
+        # Уже запущено: активировали существующее окно и вышли.
+        return 0
+
     signal.signal(signal.SIGINT, lambda *_: Gtk.main_quit())
     win = Switcher(themes)
+    _install_single_instance_handler(inst, win)
     win.present()
-    Gtk.main()
+    try:
+        Gtk.main()
+    finally:
+        try:
+            if inst and hasattr(inst, "close"):
+                inst.close()
+        except Exception:
+            pass
+        try:
+            sock = RUN / "switcher.sock"
+            if sock.exists():
+                sock.unlink()
+        except Exception:
+            pass
     return 0
 
 

@@ -1,3 +1,62 @@
+mintland (0.6.0) unstable; urgency=medium
+
+  * Switcher: group themes into Nature / Maps / Pixel art tabs.
+  * Switcher: add interface mode (System / Light view / Dark view) and
+    keep manual light/dark selection stable when the system theme changes.
+  * Switcher: refresh controls (cream light background, colored on/off
+    buttons, brown theme-card borders, dotted inactive tabs, About dialog).
+  * Switcher: default UI language is English unless the user saved a choice.
+  * Switcher: set WM_CLASS/prgname and single-instance activation for the
+    existing window.
+  * Pixel room: localize auto city/weather labels by UI language and keep
+    current weather data visible while refreshing names.
+  * Night: center icon glow on the icon image area instead of the full
+    desktop cell.
+
+ -- Alex <smartor777@gmail.com>  Mon, 28 Dec 2026 13:58:00 +0300
+
+mintland (0.5.2) unstable; urgency=medium
+
+  * Add a pixel-font caption to the Pixel room icon button: "Иконки: ВКЛ" /
+    "Иконки: ОТКЛ" (Russian) and "Icons: ON" / "Icons: OFF" (English), with
+    the eye icon to the right of the text.
+  * Propagate the switcher language to the theme via control.json and an
+    optional host-to-page `lang` message; `?lang=` and navigator.language
+    serve as fallbacks.
+  * Document the `lang` message and refresh the preview GIF.
+
+ -- Alex <smartor777@gmail.com>  Sun, 27 Dec 2026 15:18:00 +0300
+
+mintland (0.5.1) unstable; urgency=medium
+
+  * Add a pixel-art button in the bottom-right of the Pixel room theme
+    that shows and hides desktop icons (open/closed eye sprite).
+  * Teach themehost optional workarea/button/toggle-icons messages: the
+    layer's input region covers only the button, nemo-desktop gets a hole
+    of the same shape, and toggling unmaps/maps nemo-desktop. Shapes and
+    icons are restored on theme switch and exit.
+  * Keep the button clear of icons when the bottom-right is occupied.
+  * Refresh the Pixel room preview GIF and document the optional protocol
+    extensions in THEMES.md (RU/EN) and READMEs.
+
+ -- Alex <smartor777@gmail.com>  Sun, 27 Dec 2026 15:03:00 +0300
+
+mintland (0.5.0) unstable; urgency=medium
+
+  * Add the "Pixel room" theme: a 480x270 pixel-art room with a big window
+    showing a procedural landscape, live weather and time of day.
+  * Port the scene engine from Animated-Pixel-Wallpaper (MIT) and adapt it
+    to the Mintland theme contract: 6 FPS animation, 12 pre-rendered frames,
+    background frame generation, pause support and a warm halo around icons.
+  * Add weather city, window view, weather override and icon halo settings.
+  * Fetch weather from Open-Meteo by IP geolocation or selected city;
+    fall back to a calm daytime scene offline.
+  * Add an animated GIF preview for the new theme and allow extra URL query
+    parameters in the capture and preview tools.
+  * Include .mjs module mtimes in the themehost cache-buster.
+
+ -- Alex <smartor777@gmail.com>  Sun, 27 Dec 2026 14:37:09 +0300
+
 mintland (0.4.1) unstable; urgency=medium
 
   * Remove dead-end river tributaries: the water network is now a single

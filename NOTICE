@@ -18,3 +18,15 @@ under GPL-3.0 as well. See `LICENSE` for the full license text.
 The Deskland name, logo and application icon are trademarks of their
 respective owners and are not licensed under the GPL. Mintland uses its own
 name and does not claim to be an official Deskland release.
+
+The "Pixel room" theme (prototype/pixelroom.html and prototype/pixelroom/)
+includes code and scene renderer derived from Animated-Pixel-Wallpaper by
+NetWiis:
+
+    https://github.com/NetWiis/Animated-Pixel-Wallpaper-
+
+Animated-Pixel-Wallpaper is licensed under the MIT License; its pixel-art
+weather landscape engine is based on meteo-pixel-widget by Axel Corral
+(https://github.com/AxelCorral/meteo-pixel-widget). The original MIT license
+text is kept in prototype/pixelroom/ENGINE-LICENSE.txt. Weather data comes
+from Open-Meteo (https://open-meteo.com/).

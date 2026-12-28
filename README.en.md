@@ -6,10 +6,10 @@ A port of the Windows program [Deskland](https://github.com/BLEZZ0102/Deskland)
 to Linux Mint (Cinnamon / X11). Deskland draws adaptive wallpaper: the scene
 reacts to the positions of your desktop icons.
 
-**Status:** functional version **v0.4.1** — beach, meadow, night, forest and the
-new **Old map** theme; icons stay clickable, on/off works repeatedly,
-auto-pause, a graphical theme switcher. The window title shows the package
-version.
+**Status:** functional version **v0.5.0** — beach, meadow, night, forest,
+**Old map** and the new **Pixel room** theme; icons stay clickable, on/off
+works repeatedly, auto-pause, a graphical theme switcher. The window title
+shows the package version.
 
 Measured on an ASUS Vivobook X1502ZA laptop (Intel Core i7-12700H, 14 cores /
 20 threads, 2560×1440): an active scene takes **~65% of one core, i.e. ~3.2% of
@@ -33,9 +33,9 @@ tests) — see [`docs/en/WAYLAND.md`](docs/en/WAYLAND.md).
 ---
 **Themes** — animated previews (GIF):
 
-| Beach | Meadow | Night | Forest | Old map |
-|---|---|---|---|---|
-| ![Beach](docs/theme-beach.gif) | ![Meadow](docs/theme-meadow.gif) | ![Night](docs/theme-night.gif) | ![Forest](docs/theme-forest.gif) | ![Old map](docs/theme-worldmap.gif) |
+| Beach | Meadow | Night | Forest | Old map | Pixel room |
+|---|---|---|---|---|---|
+| ![Beach](docs/theme-beach.gif) | ![Meadow](docs/theme-meadow.gif) | ![Night](docs/theme-night.gif) | ![Forest](docs/theme-forest.gif) | ![Old map](docs/theme-worldmap.gif) | ![Pixel room](docs/theme-pixelroom.gif) |
 
 *The previews are recorded from these same scenes; on the Deskland website the
 top block is a live WebGL iframe, not a video file.*
@@ -54,6 +54,13 @@ top block is a live WebGL iframe, not a video file.*
 - The Meadow theme has a boy with a kite and a black kitten: PNG sprites live in
   `prototype/assets/` and are loaded into the scene (WebKit is allowed `file://`
   access for this).
+- The **Pixel room** theme (`prototype/pixelroom.html`) is a 480×270 pixel-art
+  room with a cat, a clock and a figurine shelf; behind the big window there is
+  a procedural landscape with live Open-Meteo weather and time of day. Frames
+  are re-rendered only when the weather or hour changes and played at 6 FPS.
+  A pixel-art sign button in the bottom-right ("Icons: ON" / "Icons: OFF";
+  Russian: "Иконки: ВКЛ/ОТКЛ") shows and hides the desktop icons.
+  The scene engine is ported from Animated-Pixel-Wallpaper (MIT).
 - The **Old map** theme (`prototype/paper.html`) is drawn with canvas 2D:
   parchment, mountains, forests, fields, castles, roads, rivers, lakes, ships,
   a lighthouse, a witch's hut and birds. Moving an icon **rebuilds the whole
@@ -216,7 +223,7 @@ buttons are pressed.
 Launch: **Mintland** in the applications menu, or `python3 switcher.py`.
 
 - cards for the ready themes from `prototype/themes.json` (Beach, Meadow, Night,
-  Forest, Old map) with animated GIF previews;
+  Forest, Old map, Pixel room) with animated GIF previews;
 - **Turn layer on** / **Turn layer off** buttons;
 - parameter sliders for the selected theme: palms, kayaks, gulls, clouds,
   characters, aurora, mist;
@@ -228,6 +235,10 @@ Launch: **Mintland** in the applications menu, or `python3 switcher.py`.
 - in the Forest theme — trees of seven kinds on grass drawn with strokes; your
   icons sit in clearings, and trees that ended up under an icon sink into the
   ground and grow back;
+- in the Pixel room theme — weather city, window view (landscapes and 34
+  engine locations), weather override (auto/clear/cloudy/rain/snow…) and the
+  halo around icons; weather comes from Open-Meteo, with a calm daytime scene
+  as the offline fallback;
 - in the Old map theme — density, forests, castles and roads, carts, icon
   clearance (4–70 px) and birds; all six sliders fit without scrolling, and the
   window title shows the package version;

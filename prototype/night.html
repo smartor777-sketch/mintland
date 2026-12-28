@@ -304,9 +304,14 @@
     halos = [];
     for (var i = 0; i < icons.length; i++) {
       var ic = icons[i];
+      // Nemo рисует иконку по центру ячейки по X, но по Y — в верхней части
+      // (подпись занимает нижнюю часть). Поэтому центр свечения смещаем вверх
+      // от центра ячейки на половину высоты подписи.
+      var labelH = Math.min(20, ic.h * 0.28);
+      var iconAreaH = ic.h - labelH;
       halos.push({
-        cx: ic.x + ic.w / 2,
-        cy: ic.y + ic.h / 2,
+        cx: ic.x + ic.w / 2 - 12,
+        cy: ic.y + iconAreaH / 2,
         ph: (i * 1.37) % TAU,
         sp: 0.0004 + (i % 5) * 0.00010
       });
@@ -447,6 +452,7 @@
       ctx.drawImage(haloSprite, h.cx - w / 2, h.cy - hh / 2, w, hh);
     }
     ctx.restore();
+
   }
 
   /* Светлячки. Каждый живёт в своей области над холмами и медленно ходит
@@ -660,8 +666,24 @@
     if (m.t === 'reset') { applySettings(Object.assign({}, DEFAULTS, m.v || {})); return; }
     if (m.t !== 'icons') return;
 
-    var k = window.devicePixelRatio || 1;      // физические пиксели → CSS-пиксели
+    // Хост передаёт масштаб (self.scale), по которому умножал координаты.
+    var k = (typeof m.s === 'number' && m.s > 0) ? m.s : (window.devicePixelRatio || 1);
     var r = m.r || [];
+    // На случай старого хоста без m.s: если координаты не влезают в окно,
+    // подбираем делитель из типичных масштабов.
+    if (r.length > 0 && typeof m.s !== 'number') {
+      var maxX = 0, maxY = 0;
+      for (var i = 0; i < r.length; i++) { maxX = Math.max(maxX, r[i][2] || 0); maxY = Math.max(maxY, r[i][3] || 0); }
+      if ((maxX / k > W * 1.2 || maxY / k > H * 1.2) && W > 0 && H > 0) {
+        var steps = [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 3];
+        var picked = k;
+        for (var si = 0; si < steps.length; si++) {
+          var kk = steps[si];
+          if (maxX / kk <= W * 1.2 && maxY / kk <= H * 1.2) { picked = kk; break; }
+        }
+        k = picked;
+      }
+    }
     icons = m.vis ? r.map(function (q) {
       return { x: q[0] / k, y: q[1] / k, w: (q[2] - q[0]) / k, h: (q[3] - q[1]) / k };
     }) : [];

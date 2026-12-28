@@ -148,7 +148,7 @@
     }
     if (m.t !== 'icons') return;
 
-    var k = window.devicePixelRatio || 1;      // физические пиксели → CSS
+    var k = (typeof m.s === 'number' && m.s > 0) ? m.s : (window.devicePixelRatio || 1);
     var r = m.r || [];
     // Nemo присылает прямоугольник ЯЧЕЙКИ (82×75), а значок с подписью
     // стоит в её левой части: справа остаётся запас под длинную подпись.

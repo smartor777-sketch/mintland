@@ -1,0 +1,1195 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mintland · Пиксельная комната</title>
+<!--
+  Mintland · тема «Пиксельная комната» (Pixel room).
+
+  Пиксель-арт комната 480×270 (уютный стол, кот, часы, полка с фигурками)
+  с большим окном, за которым — процедурный пейзаж и настоящая погода:
+  время суток, дождь, снег, туман, рассвет и закат. Сцена из проекта
+  Animated-Pixel-Wallpaper (MIT), адаптирована под контракт тем Mintland
+  (см. docs/THEMES.md):
+
+    ?wallpaper=1  — режим обоев, страницу грузит themehost.py
+    ?freeze=1     — без requestAnimationFrame; кадр задаётся __renderAt(t)
+    ?place=…&sky=…&hour=… — принудительная сцена (для превью и отладки)
+
+  Входящие сообщения:
+    {t:'icons',    vis:bool, r:[[l,t,r,b],...]}  — прямоугольники иконок, физ. пиксели
+    {t:'settings', v:{...}}                      — параметры темы, частичное обновление
+    {t:'reset',    v:{...}}                      — сброс к значениям по умолчанию
+    {t:'pause',    v:bool}                       — сцена на паузе
+    {t:'workarea', v:[x,y,w,h]}                  — рабочая область монитора (без панели), физ. пиксели
+    {t:'lang',     v:'ru'|'en'}                   — язык подписей (необязательное)
+  Исходящее: строка 'ready' через window.chrome.webview.postMessage,
+  а также необязательные сообщения для кнопки «показать/скрыть иконки»:
+    {"t":"button","r":[l,t,r,b]}  — прямоугольник кнопки (физ. пиксели)
+    {"t":"toggle-icons"}          — нажатие на кнопку
+-->
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #101622; }
+  #art { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  #dev {
+    position: fixed; left: 10px; top: 10px; z-index: 2;
+    padding: 5px 8px; border-radius: 6px;
+    background: rgba(16, 22, 34, 0.74); color: #f2e2ba;
+    font: 11px/1.45 monospace; white-space: pre; pointer-events: none;
+  }
+  body.wallpaper #dev { display: none; }
+</style>
+</head>
+<body>
+<canvas id="art"></canvas>
+<div id="dev"></div>
+<script type="module">
+import { renderRoomFrame, ROOM_W, ROOM_H } from './pixelroom/room.mjs?v=2';
+import { PLACES, SKIES } from './pixelroom/engine/formats.mjs?v=2';
+import {
+  CITY_CHOICES, PLACE_CHOICES, WEATHER_CHOICES, fetchWeather, lookHour,
+} from './pixelroom/weather.mjs?v=2';
+
+const QS = new URLSearchParams(location.search);
+const FREEZE = QS.has('freeze');
+const WALLPAPER = QS.has('wallpaper');
+if (WALLPAPER) document.body.classList.add('wallpaper');
+
+const FPS = 6;                 // как в оригинале: 165 мс на кадр, 12 кадров = 2 с
+const N_FRAMES = 12;
+const STEP = 1000 / FPS;
+const MAX_CACHE = 3;           // сцена = 12 кадров × 518 КБ ≈ 6 МБ
+
+// Шина к хосту (themehost.py вставляет шим window.chrome.webview до загрузки).
+const host = window.chrome && window.chrome.webview;
+
+// Принудительная сцена из URL (превью, отладка, тесты).
+const URL_PLACE = PLACES.includes(QS.get('place')) ? QS.get('place') : null;
+const URL_SKY = SKIES.includes(QS.get('sky')) ? QS.get('sky') : null;
+const URL_HOUR = (function () {
+  const h = QS.get('hour');
+  if (h == null || h === '') return null;
+  const n = parseInt(h, 10);
+  return (n >= 0 && n <= 23) ? n : null;
+})();
+
+// Параметры темы; ключи и типы совпадают с prototype/themes.json.
+const DEFAULTS = { city: 0, place: 0, weather: 0, halo: 88, halobright: 45, room: 0, citylabel: 0, monitor: 1, laptop: 4 };
+const P = Object.assign({}, DEFAULTS);
+
+let icons = [];
+let iconsVisible = true;
+let paused = false;
+
+// Кнопка «показать/скрыть иконки» с подписью — справа внизу.
+// workarea — [x, y, w, h] в CSS-пикселях (приходит от хоста без панели).
+let workarea = null;
+let lastButtonMsg = '';
+let readySent = false;
+const btn = { rect: null, hover: false, down: false };
+
+
+let art, ctx, low, lowCtx, lowImg, dev;
+let activeEntry = null;
+let activeScene = null;
+const framesCache = new Map();
+
+let weatherInfo = null;        // ответ fetchWeather() или null
+let sysStats = null;           // системные метрики от хоста
+let weatherSeq = 0;
+let weatherLoading = false;
+let lastWeatherFetch = 0;
+let lastHourKey = '';
+let lastCity = DEFAULTS.city;
+
+// ---------------------------------------------------------------------------
+// Сцена: что показать (место, погода, час)
+// ---------------------------------------------------------------------------
+
+function localHourNow() { return new Date().getHours(); }
+
+function weatherSceneHour() {
+  if (!weatherInfo) return localHourNow();
+  // Час растёт вместе с реальным временем, даже если погоду давно не обновляли.
+  const elapsedH = FREEZE ? 0 : Math.floor((Date.now() - weatherInfo.fetchedAt) / 3600000);
+  const realH = (weatherInfo.baseHour + elapsedH) % 24;
+  return lookHour(realH, weatherInfo.rise, weatherInfo.set);
+}
+
+function pickRandom(arr, salt) {
+  // Стабильный выбор на ~30 минут, чтобы сцена не мигала каждый кадр.
+  const slot = Math.floor(Date.now() / (30 * 60 * 1000));
+  let h = slot ^ (salt * 2654435761);
+  h = Math.imul(h ^ (h >>> 16), 2246822519);
+  h = Math.imul(h ^ (h >>> 13), 3266489917);
+  return arr[((h ^ (h >>> 16)) >>> 0) % arr.length];
+}
+
+function desiredScene() {
+  const placeNames = PLACE_CHOICES.filter(Boolean);
+  const skyNames = WEATHER_CHOICES.filter(Boolean);
+  let place = PLACE_CHOICES[P.place] || null;
+  let sky = WEATHER_CHOICES[P.weather] || null;
+  // Последний пункт в UI — «Случайный» (индекс за пределами списка имён).
+  if (P.place > 0 && !place) place = pickRandom(placeNames, 1);
+  if (P.weather > 0 && !sky) sky = pickRandom(skyNames, 2);
+  let hour = null;
+
+  if (URL_PLACE) place = URL_PLACE;
+  if (URL_SKY) sky = URL_SKY;
+  if (URL_HOUR != null) hour = URL_HOUR;
+
+  if (!place) place = (weatherInfo && weatherInfo.placeHint) || pickRandom(placeNames, 3);
+  if (!sky) sky = (weatherInfo && weatherInfo.sky) || pickRandom(skyNames, 4);
+  if (hour == null) hour = weatherInfo ? weatherSceneHour() : (FREEZE ? 16 : localHourNow());
+
+  return { place, sky, hour, load: 'normal', room: Number(P.room) || 0 };
+}
+
+function sceneKey(s) {
+  return s.place + '|' + s.sky + '|' + s.hour + '|' + s.load + '|' + (s.room || 0);
+}
+
+// ---------------------------------------------------------------------------
+// Кадры: рендер 480×270 в фоне, кэш последних сцен
+// ---------------------------------------------------------------------------
+
+function renderNextFrame(entry) {
+  const f = entry.frames.length;
+  const res = renderRoomFrame(entry.scene.place, entry.scene.sky, entry.scene.hour,
+                              entry.scene.load, f, N_FRAMES, entry.scene.room || 0);
+  entry.frames.push(res.rgbaBuf);
+  if (entry.frames.length >= N_FRAMES) entry.done = true;
+}
+
+function makeEntry(scene, key) {
+  const entry = { key: key, scene: scene, frames: [], done: false, pumping: false };
+  framesCache.set(key, entry);
+
+  // Вытесняем старые сцены, не трогая активную.
+  if (framesCache.size > MAX_CACHE) {
+    for (const k of Array.from(framesCache.keys())) {
+      if (framesCache.size <= MAX_CACHE) break;
+      if (k !== key && !(activeEntry && k === activeEntry.key)) framesCache.delete(k);
+    }
+  }
+
+  renderNextFrame(entry);                 // первый кадр — сразу, синхронно
+  if (FREEZE) {
+    while (!entry.done) renderNextFrame(entry);   // для превью/тестов — все 12
+  } else if (!entry.done) {
+    schedulePump(entry);
+  }
+  return entry;
+}
+
+function schedulePump(entry) {
+  if (entry.done || entry.pumping) return;
+  entry.pumping = true;
+  setTimeout(function () { pumpEntry(entry); }, 25);
+}
+
+function pumpEntry(entry) {
+  entry.pumping = false;
+  if (entry.done) return;
+  if (!framesCache.has(entry.key)) return;        // сцена вытеснена из кэша
+  renderNextFrame(entry);
+  if (entry === activeEntry) {
+    draw(performance.now());                      // кадр 0 → уже готовая анимация
+    updateDev(performance.now());
+  }
+  if (!entry.done) schedulePump(entry);
+}
+
+function ensureScene() {
+  const scene = desiredScene();
+  const key = sceneKey(scene);
+  if (activeEntry && activeEntry.key === key) return;
+
+  let entry = framesCache.get(key);
+  if (!entry) entry = makeEntry(scene, key);
+  activeEntry = entry;
+  activeScene = scene;
+  lastHourKey = String(scene.hour);
+
+  if (paused || FREEZE) draw(performance.now());
+  updateDev(performance.now());
+}
+
+// ---------------------------------------------------------------------------
+// Рисование: сцена + тёплое свечение вокруг иконок
+// ---------------------------------------------------------------------------
+
+function drawIconGlow() {
+  const halo = Number(P.halo) || 0;
+  const bright = Math.max(0, Math.min(100, Number(P.halobright) || 0)) / 100;
+  if (!iconsVisible || !icons.length || halo <= 0 || bright <= 0) return;
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  for (let i = 0; i < icons.length; i++) {
+    const r = icons[i];
+    const cx = r.x + r.w / 2;
+    const cy = r.y + r.h / 2;
+    const rad = halo + Math.max(r.w, r.h) * 0.35;
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
+    g.addColorStop(0, 'rgba(255, 238, 196, ' + (0.30 * bright).toFixed(3) + ')');
+    g.addColorStop(0.45, 'rgba(255, 228, 170, ' + (0.14 * bright).toFixed(3) + ')');
+    g.addColorStop(1, 'rgba(255, 220, 150, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------------------
+// Кнопка «показать/скрыть иконки»: пиксельная табличка с надписью и глазом.
+// Надпись идёт слева от картинки (глаза), на русском или английском.
+const BTN_LABELS = {
+  ru: { on: 'Иконки: ВКЛ', off: 'Иконки: ОТКЛ' },
+  en: { on: 'Icons: ON', off: 'Icons: OFF' },
+};
+
+let LANG = (function () {
+  const q = (QS.get('lang') || '').toLowerCase();
+  if (q.startsWith('ru')) return 'ru';
+  if (q.startsWith('en')) return 'en';
+  const nav = (navigator.language || '').toLowerCase();
+  return nav.startsWith('ru') ? 'ru' : 'en';
+})();
+
+// Пиксельный шрифт 5×7 для надписей на кнопке (только нужные буквы).
+const GLYPHS = {
+  'И': ['10001','10001','10011','10101','11001','10001','10001'],
+  'В': ['11110','10001','10001','11110','10001','10001','11110'],
+  'К': ['10001','10010','10100','11000','10100','10010','10001'],
+  'Л': ['00111','01001','01001','01001','01001','01001','10001'],
+  'О': ['01110','10001','10001','10001','10001','10001','01110'],
+  'Т': ['11111','00100','00100','00100','00100','00100','00100'],
+  'I': ['01110','00100','00100','00100','00100','00100','01110'],
+  'O': ['01110','10001','10001','10001','10001','10001','01110'],
+  'N': ['10001','11001','10101','10101','10011','10001','10001'],
+  'F': ['11111','10000','10000','11110','10000','10000','10000'],
+  'к': ['00000','00000','10001','10010','11100','10010','10001'],
+  'о': ['00000','00000','01110','10001','10001','10001','01110'],
+  'н': ['00000','00000','10001','10001','11111','10001','10001'],
+  'и': ['00000','00000','10001','10011','10101','11001','10001'],
+  'o': ['00000','00000','01110','10001','10001','10001','01110'],
+  'c': ['00000','00000','01110','10001','10000','10001','01110'],
+  's': ['00000','00000','01111','10000','01110','00001','11110'],
+  'n': ['00000','00000','10110','11001','10001','10001','10001'],
+  ':': ['000','000','010','000','000','010','000'],
+  ' ': null,
+};
+
+function charAdvance(ch) {
+  return ch === ' ' ? 3 : (ch === ':' ? 4 : 6);
+}
+
+function textPixels(str) {
+  let w = 0;
+  for (let i = 0; i < str.length; i++) w += charAdvance(str[i]);
+  return Math.max(0, w - 1);
+}
+
+function putText(grid, str, x0, y0, ch) {
+  let x = x0;
+  for (let i = 0; i < str.length; i++) {
+    const g = GLYPHS[str[i]] || GLYPHS[' '];
+    if (g) {
+      for (let r = 0; r < 7; r++) {
+        const row = g[r] || '';
+        for (let c = 0; c < row.length; c++) {
+          if (row[c] === '1' && grid[y0 + r] && x + c < grid[y0 + r].length) {
+            grid[y0 + r][x + c] = ch;
+          }
+        }
+      }
+    }
+    x += charAdvance(str[i]);
+  }
+}
+
+const BTN_PAD_L = 4;
+const BTN_GAP = 3;
+const BTN_EYE_W = 16;
+
+function buttonBaseWidth() {
+  const L = BTN_LABELS[LANG] || BTN_LABELS.en;
+  const tw = Math.max(textPixels(L.on), textPixels(L.off));
+  return BTN_PAD_L + tw + BTN_GAP + BTN_EYE_W;
+}
+
+const BTN_PAL = {
+  o: '#1a121e', h: '#f0b068', m: '#ba7646', d: '#7a4830', k: '#4e2b22',
+  p: '#231c30', r: '#3e3254', w: '#d2b07a', y: '#c9852e', K: '#1e1422',
+};
+const BTN_PAL_HOVER = Object.assign({}, BTN_PAL, {
+  h: '#ffd698', m: '#d48a50', d: '#96583a', k: '#5e3528',
+  p: '#2c243f', r: '#584878', w: '#e0c48f', y: '#de9638',
+});
+const BTN_PAL_DOWN = Object.assign({}, BTN_PAL, {
+  h: '#cf9560', m: '#9c623c', d: '#63392a', k: '#3e221c',
+  p: '#1d1729', r: '#332a47', w: '#c4a46e', y: '#b87828',
+});
+const BTN_EYE_OPEN = [
+  '..........',
+  '..wwwwww..',
+  '.wwwwwwww.',
+  'wwyyyyyyww',
+  'wyyyKKyyyw',
+  'wyyyKKyyyw',
+  'wwyyyyyyww',
+  '.wwwwwwww.',
+  '..wwwwww..',
+  '..........',
+];
+const BTN_EYE_CLOSED = [
+  '..........',
+  '..........',
+  '..........',
+  '..wwwwww..',
+  '.wwwwwwww.',
+  'wwwwwwwwww',
+  'w.w.w.w.w.',
+  '..........',
+  '..........',
+  '..........',
+];
+const btnImages = new Map();
+
+function buttonImage(closed, hover, down) {
+  const key = (closed ? 'c' : 'o') + (hover ? 'h' : '-') + (down ? 'd' : '-') + LANG;
+  if (btnImages.has(key)) return btnImages.get(key);
+
+  const W = buttonBaseWidth();
+  const H = 16;
+  const grid = [];
+  for (let y = 0; y < H; y++) grid.push(new Array(W).fill('.'));
+
+  // Деревянная рамка на всю ширину таблички.
+  for (let y = 1; y < 15; y++) {
+    for (let x = 1; x < W - 1; x++) {
+      if ((x === 1 || x === W - 2) && (y === 1 || y === 14)) continue;
+      grid[y][x] = (x === 1 || x === W - 2 || y === 1 || y === 14) ? 'o' : 'm';
+    }
+  }
+  for (let y = 2; y < 14; y++) {
+    for (let x = 2; x < W - 2; x++) {
+      let ch;
+      if (y === 2) ch = 'h';
+      else if (y === 3 && x === 3) ch = 'h';
+      else if (x === 2) ch = 'h';
+      else if (x === W - 3) ch = 'd';
+      else if (y === 13) ch = 'k';
+      else if (y === 12) ch = 'd';
+      else if (x === 3) ch = y < 10 ? 'h' : 'm';
+      else if (x === W - 4) ch = 'd';
+      else ch = 'm';
+      grid[y][x] = ch;
+    }
+  }
+  // Тёмная панель под надписью и глазом.
+  for (let y = 3; y < 13; y++) {
+    for (let x = 3; x < W - 3; x++) grid[y][x] = y === 3 ? 'r' : 'p';
+  }
+  // Глаз — в правой части таблички.
+  const eye = closed ? BTN_EYE_CLOSED : BTN_EYE_OPEN;
+  const ex = W - 16 + 3;
+  for (let j = 0; j < 10; j++) {
+    for (let i = 0; i < 10; i++) {
+      const ch = eye[j][i];
+      if (ch !== '.') grid[3 + j][ex + i] = ch;
+    }
+  }
+  // Надпись — слева от глаза, по центру отведённого места.
+  const L = BTN_LABELS[LANG] || BTN_LABELS.en;
+  const label = closed ? L.off : L.on;
+  const area = W - BTN_EYE_W - BTN_PAD_L - BTN_GAP;
+  const tx = BTN_PAD_L + Math.floor((area - textPixels(label)) / 2);
+  putText(grid, label, Math.max(BTN_PAD_L, tx), 4, 'w');
+
+  const pal = down ? BTN_PAL_DOWN : (hover ? BTN_PAL_HOVER : BTN_PAL);
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d');
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const col = pal[grid[y][x]];
+      if (col) {
+        g.fillStyle = col;
+        g.fillRect(x, y, 1, 1);
+      }
+    }
+  }
+  btnImages.set(key, c);
+  return c;
+}
+
+function rectsHit(a, b, pad) {
+  return a.x < b.x + b.w + pad && a.x + a.w + pad > b.x &&
+         a.y < b.y + b.h + pad && a.y + a.h + pad > b.y;
+}
+
+function layoutButton() {
+  const W = window.innerWidth, H = window.innerHeight;
+  if (!W || !H) return;
+  const scale = Math.max(2, Math.round(Math.min(W, H) / 240));
+  const bw = buttonBaseWidth() * scale;
+  const bh = 16 * scale;
+  const margin = Math.max(8, Math.round(bh / 4));
+  const wa = (workarea && workarea[2] > 0 && workarea[3] > 0)
+    ? workarea : [0, 0, W, H];
+  // Справа внизу: там обычно свободно. Если под кнопкой всё же есть
+  // иконка — сдвигаем её влево по нижнему краю (и выше, если занят весь
+  // ряд), чтобы кнопка не пряталась за значком и не перекрывала клик.
+  const baseLeft = Math.round(wa[0] + wa[2] - bw - margin);
+  const top = Math.round(wa[1] + wa[3] - margin - bh);
+  let chosen = null;
+  if (icons.length) {
+    const pad = Math.max(4, Math.round(bh / 8));
+    const step = Math.max(4, Math.round(bh / 8));
+    const rows = 5;
+    const rowStep = Math.round(bh * 0.85);
+    for (let row = 0; row < rows && !chosen; row++) {
+      const cy = top - row * rowStep;
+      if (cy < wa[1]) break;
+      for (let x = baseLeft; x >= wa[0]; x -= step) {
+        const cand = { x: x, y: cy, w: bw, h: bh };
+        let hit = false;
+        for (let i = 0; i < icons.length; i++) {
+          if (rectsHit(cand, icons[i], pad)) { hit = true; break; }
+        }
+        if (!hit) { chosen = { x: x, y: cy }; break; }
+      }
+    }
+  }
+  if (!chosen) chosen = { x: baseLeft, y: top };
+
+  const x = Math.max(0, Math.min(W - bw, Math.round(chosen.x)));
+  const y = Math.max(0, Math.min(H - bh, Math.round(chosen.y)));
+  const prev = btn.rect;
+  btn.rect = { x: x, y: y, w: bw, h: bh, scale: scale };
+  if (!prev || prev.x !== x || prev.y !== y || prev.w !== bw || prev.h !== bh) {
+    sendButtonRect();
+  }
+}
+
+function sendButtonRect() {
+  if (!host || !btn.rect || !readySent) return;
+  const k = window.devicePixelRatio || 1;
+  const r = btn.rect;
+  const msg = JSON.stringify({
+    t: 'button',
+    r: [Math.round(r.x * k), Math.round(r.y * k),
+        Math.round((r.x + r.w) * k), Math.round((r.y + r.h) * k)],
+  });
+  if (msg === lastButtonMsg) return;
+  lastButtonMsg = msg;
+  host.postMessage(msg);
+}
+
+function inButton(x, y) {
+  const r = btn.rect;
+  return !!r && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+}
+
+function setButtonLook(hover, down) {
+  hover = !!hover;
+  down = !!down;
+  if (hover === btn.hover && down === btn.down) return;
+  btn.hover = hover;
+  btn.down = down;
+  art.style.cursor = hover ? 'pointer' : 'default';
+  draw(performance.now());
+}
+
+function setIconsVisible(vis) {
+  iconsVisible = !!vis;
+  draw(performance.now());
+  updateDev(performance.now());
+}
+
+function toggleIcons() {
+  const next = !iconsVisible;
+  if (host) host.postMessage(JSON.stringify({ t: 'toggle-icons' }));
+  setIconsVisible(next);
+}
+
+function drawButton() {
+  const r = btn.rect;
+  if (!r) return;
+  const img = buttonImage(!iconsVisible, btn.hover, btn.down);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, 0, 0, img.width, 16, r.x, r.y, r.w, r.h);
+}
+
+const WIN = { x: 30, y: 22, w: 222, h: 140 }; // как в room.mjs
+
+function roomToScreen(rx, ry) {
+  return {
+    x: rx * (art.width / ROOM_W),
+    y: ry * (art.height / ROOM_H),
+  };
+}
+function roomToScreenRect(rx, ry, rw, rh) {
+  const p = roomToScreen(rx, ry);
+  return { x: p.x, y: p.y, w: rw * (art.width / ROOM_W), h: rh * (art.height / ROOM_H) };
+}
+
+function cityDisplayName() {
+  const idx = Number(P.city) || 0;
+  const choice = CITY_CHOICES[idx] || CITY_CHOICES[0];
+  if (idx > 0) {
+    return (LANG === 'en' && choice.label_en) ? choice.label_en : (choice.label || '');
+  }
+  if (weatherInfo) {
+    if (weatherInfo.cityNames && weatherInfo.cityNames[LANG]) return weatherInfo.cityNames[LANG];
+    if (weatherInfo.cityName) return weatherInfo.cityName;
+  }
+  return '';
+}
+
+function outsideTempText() {
+  if (!weatherInfo || weatherInfo.tempC == null || !isFinite(weatherInfo.tempC)) return '';
+  const t = Math.round(weatherInfo.tempC);
+  return (t > 0 ? '+' : '') + t + '°C';
+}
+
+function outsideConditionText() {
+  // Если погода выбрана вручную — показываем её; иначе прогноз/сцену.
+  const manualSky = (Number(P.weather) || 0) > 0 ? (WEATHER_CHOICES[P.weather] || null) : null;
+  const sky = manualSky || (weatherInfo && weatherInfo.sky) || (activeEntry && activeEntry.scene && activeEntry.scene.sky) || null;
+  if (!sky) return '';
+  const ru = {
+    clear: 'Ясно', partly: 'Переменная облачность', cloudy: 'Пасмурно',
+    fog: 'Туман', rain: 'Дождь', storm: 'Гроза', snow: 'Снег', wind: 'Ветрено'
+  };
+  const en = {
+    clear: 'Clear', partly: 'Partly cloudy', cloudy: 'Overcast',
+    fog: 'Fog', rain: 'Rain', storm: 'Thunderstorm', snow: 'Snow', wind: 'Windy'
+  };
+  const dict = (LANG === 'en') ? en : ru;
+  return dict[sky] || '';
+}
+
+function drawWindowOverlay() {
+  if (!P.citylabel) return;
+  const name = cityDisplayName();
+  const temp = outsideTempText();
+  const cond = outsideConditionText();
+  if (!name && !temp && !cond) return;
+
+  const win = roomToScreenRect(WIN.x, WIN.y, WIN.w, WIN.h);
+  const pad = Math.max(4, Math.round(win.w * 0.018));
+  const radius = Math.max(3, Math.round(pad * 0.8));
+
+  ctx.save();
+
+  // Левый верх: город (меньше) + состояние погоды (ещё меньше) под ним.
+  if (name) {
+    const namePx = Math.max(9, Math.round(win.h * 0.062));
+    const condPx = Math.max(7, Math.round(win.h * 0.046));
+    ctx.font = 'bold ' + namePx + 'px monospace';
+    const nameW = Math.ceil(ctx.measureText(name).width);
+    ctx.font = condPx + 'px monospace';
+    const condW = cond ? Math.ceil(ctx.measureText(cond).width) : 0;
+    const bw = Math.max(nameW, condW) + pad * 1.8;
+    const bh = namePx + (cond ? (condPx + pad * 0.9) : 0) + pad * 1.2;
+    const bx = win.x + pad;
+    const by = win.y + pad;
+
+    ctx.fillStyle = 'rgba(10, 18, 28, 0.42)';
+    ctx.beginPath();
+    ctx.moveTo(bx + radius, by);
+    ctx.arcTo(bx + bw, by, bx + bw, by + bh, radius);
+    ctx.arcTo(bx + bw, by + bh, bx, by + bh, radius);
+    ctx.arcTo(bx, by + bh, bx, by, radius);
+    ctx.arcTo(bx, by, bx + bw, by, radius);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.font = 'bold ' + namePx + 'px monospace';
+    ctx.fillStyle = 'rgba(245, 238, 220, 0.96)';
+    ctx.fillText(name, bx + pad * 0.9, by + pad * 0.45);
+    if (cond) {
+      ctx.font = condPx + 'px monospace';
+      ctx.fillStyle = 'rgba(225, 236, 245, 0.88)';
+      ctx.fillText(cond, bx + pad * 0.9, by + pad * 0.45 + namePx + pad * 0.25);
+    }
+  }
+
+  // Правый верх: температура.
+  if (temp) {
+    const tempPx = Math.max(9, Math.round(win.h * 0.068));
+    ctx.font = 'bold ' + tempPx + 'px monospace';
+    const tw = Math.ceil(ctx.measureText(temp).width);
+    const bw = tw + pad * 1.8;
+    const bh = tempPx + pad * 1.1;
+    const bx = win.x + win.w - pad - bw;
+    const by = win.y + pad;
+
+    ctx.fillStyle = 'rgba(10, 18, 28, 0.42)';
+    ctx.beginPath();
+    ctx.moveTo(bx + radius, by);
+    ctx.arcTo(bx + bw, by, bx + bw, by + bh, radius);
+    ctx.arcTo(bx + bw, by + bh, bx, by + bh, radius);
+    ctx.arcTo(bx, by + bh, bx, by, radius);
+    ctx.arcTo(bx, by, bx + bw, by, radius);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(245, 238, 220, 0.96)';
+    ctx.fillText(temp, bx + pad * 0.9, by + bh / 2 + 0.5);
+  }
+
+  ctx.restore();
+}
+
+function drawStatsOverlay() {
+  if (!sysStats) return;
+  const monitorMode = Number(P.monitor) || 0;
+  const laptopMode = Number(P.laptop) || 0;
+  if (!monitorMode && !laptopMode) return;
+
+  const screens = [
+    { mode: monitorMode, rect: roomToScreenRect(175, 109, 140, 66), name: 'monitor' },
+    { mode: laptopMode,  rect: roomToScreenRect(338, 128, 94, 49),  name: 'laptop' },
+  ];
+
+  for (const scr of screens) {
+    if (!scr.mode) continue;
+    drawOneScreenStats(scr.rect, scr.mode);
+  }
+}
+
+function fmtBytesPerSec(kbs) {
+  // kbs is KB/s
+  if (kbs >= 1024) return (kbs / 1024).toFixed(1) + ' MB/s';
+  return Math.round(kbs) + ' KB/s';
+}
+
+function drawOneScreenStats(r, mode) {
+  const pad = Math.max(3, Math.round(r.w * 0.04));
+  const x = r.x + pad;
+  const y = r.y + pad;
+  const w = r.w - pad * 2;
+  const h = r.h - pad * 2;
+  if (w < 20 || h < 16) return;
+
+  const cpu = sysStats.cpu || {};
+  const ram = sysStats.ram || {};
+  const disk = sysStats.disk || {};
+  const net = sysStats.net || {};
+  const bat = sysStats.battery;
+  const uptime = sysStats.uptime || '';
+
+  let title = '';
+  let lines = [];
+  let barPct = null;
+  let barColor = 'rgba(120, 255, 160, 0.85)';
+
+  if (mode === 1) { // CPU
+    title = 'CPU';
+    lines.push((cpu.pct != null ? cpu.pct.toFixed(0) + '%' : '--') + (cpu.ghz ? '  ' + cpu.ghz.toFixed(1) + ' GHz' : ''));
+    if (cpu.temp != null) lines.push(cpu.temp.toFixed(0) + '°C');
+    barPct = cpu.pct != null ? cpu.pct : null;
+    barColor = (cpu.pct || 0) > 85 ? 'rgba(255,120,90,0.9)' : 'rgba(120,255,160,0.85)';
+  } else if (mode === 2) { // RAM
+    title = 'RAM';
+    lines.push((ram.used_gib || 0).toFixed(1) + ' / ' + (ram.total_gib || 0).toFixed(1) + ' G');
+    if (ram.swap_gib) lines.push('ZRAM ' + ram.swap_gib.toFixed(1) + ' G');
+    barPct = ram.pct != null ? ram.pct : null;
+  } else if (mode === 3) { // Disk
+    title = 'DISK';
+    lines.push((disk.used_gib || 0).toFixed(0) + ' / ' + (disk.total_gib || 0).toFixed(0) + ' G');
+    lines.push('R ' + fmtBytesPerSec(disk.read_mb * 1024 || 0));
+    lines.push('W ' + fmtBytesPerSec(disk.write_mb * 1024 || 0));
+    barPct = disk.pct != null ? disk.pct : null;
+  } else if (mode === 4) { // Network
+    title = 'NET';
+    lines.push('↓ ' + fmtBytesPerSec(net.down_kbs || 0));
+    lines.push('↑ ' + fmtBytesPerSec(net.up_kbs || 0));
+  } else if (mode === 5) { // Temps / battery
+    title = (LANG === 'en') ? 'SYS' : 'СИС';
+    if (cpu.temp != null) lines.push('CPU ' + cpu.temp.toFixed(0) + '°C');
+    if (bat) lines.push('BAT ' + bat.pct + '%' + (bat.status === 'charging' ? ' ⚡' : ''));
+    if (uptime) lines.push('UP ' + uptime);
+  } else {
+    return;
+  }
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(r.x, r.y, r.w, r.h);
+  ctx.clip();
+
+  // мягкая подложка чтобы текст читался на "OLED"
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+  ctx.fillRect(r.x, r.y, r.w, r.h);
+
+  const titlePx = Math.max(7, Math.round(h * 0.16));
+  const linePx = Math.max(6, Math.round(h * 0.13));
+  let cy = y;
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.font = 'bold ' + titlePx + 'px monospace';
+  ctx.shadowColor = 'rgba(0, 180, 50, 0.28)';
+  ctx.shadowBlur = Math.max(2, Math.round(linePx * 0.35));
+  ctx.fillStyle = 'rgba(70, 190, 70, 0.96)';
+  ctx.fillText(title, x, cy);
+  cy += titlePx + pad * 0.5;
+
+  ctx.font = linePx + 'px monospace';
+  ctx.fillStyle = 'rgba(55, 170, 60, 0.92)';
+  for (const line of lines) {
+    if (cy > y + h - linePx) break;
+    ctx.fillText(line, x, cy);
+    cy += linePx + pad * 0.25;
+  }
+  ctx.shadowBlur = 0;
+
+  if (barPct != null && cy + pad * 0.6 < y + h) {
+    const bh = Math.max(3, Math.round(h * 0.09));
+    const by = y + h - bh - 1;
+    const bw = w;
+    ctx.fillStyle = 'rgba(20, 55, 20, 0.75)';
+    ctx.fillRect(x, by, bw, bh);
+    const fill = Math.max(0, Math.min(1, barPct / 100)) * bw;
+    ctx.fillStyle = (barPct > 85) ? 'rgba(220,80,60,0.9)' : 'rgba(55,170,60,0.88)';
+    ctx.fillRect(x, by, fill, bh);
+    ctx.strokeStyle = 'rgba(70,170,70,0.35)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 0.5, by + 0.5, bw - 1, bh - 1);
+  }
+
+  ctx.restore();
+}
+
+function drawShelfClock() {
+  // Часы на полке (координаты дисплея из room.mjs): box(344,28,42,16), inner(346,30,38,12)
+  const r = roomToScreenRect(346, 30, 38, 12);
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  const blink = (now.getSeconds() % 2 === 0);
+
+  const segOn = 'rgba(190, 255, 205, 0.96)';
+  const segOff = 'rgba(90, 140, 100, 0.12)';
+  const glow = 'rgba(170, 255, 190, 0.20)';
+
+  // 7 segments: a(top), b(top-right), c(bottom-right), d(bottom), e(bottom-left), f(top-left), g(middle)
+  const DIGITS = {
+    '0': [1,1,1,1,1,1,0],
+    '1': [0,1,1,0,0,0,0],
+    '2': [1,1,0,1,1,0,1],
+    '3': [1,1,1,1,0,0,1],
+    '4': [0,1,1,0,0,1,1],
+    '5': [1,0,1,1,0,1,1],
+    '6': [1,0,1,1,1,1,1],
+    '7': [1,1,1,0,0,0,0],
+    '8': [1,1,1,1,1,1,1],
+    '9': [1,1,1,1,0,1,1],
+  };
+
+  function segRect(x, y, w, h, on) {
+    if (on) {
+      ctx.fillStyle = glow;
+      ctx.fillRect(x - 0.8, y - 0.8, w + 1.6, h + 1.6);
+    }
+    ctx.fillStyle = on ? segOn : segOff;
+    ctx.fillRect(x, y, w, h);
+  }
+
+  function drawDigit(ch, x, y, w, h) {
+    const s = DIGITS[ch] || [0,0,0,0,0,0,0];
+    const t = Math.max(1.2, Math.round(w * 0.18)); // thickness
+    const pad = Math.max(0.8, t * 0.25);
+    const iw = w - t * 2 - pad * 2;
+    const ih = (h - t * 3 - pad * 2) / 2;
+    const xa = x + t + pad;
+    const xb = x + w - t;
+    const xl = x;
+    const yt = y;
+    const ym = y + t + pad + ih;
+    const yb = y + h - t;
+
+    segRect(xa, yt, iw, t, s[0]);          // a
+    segRect(xb, yt + t + pad, t, ih, s[1]); // b
+    segRect(xb, ym + t + pad, t, ih, s[2]); // c
+    segRect(xa, yb, iw, t, s[3]);          // d
+    segRect(xl, ym + t + pad, t, ih, s[4]); // e
+    segRect(xl, yt + t + pad, t, ih, s[5]); // f
+    segRect(xa, ym, iw, t, s[6]);          // g
+  }
+
+  function drawColon(x, y, w, h, on) {
+    const dot = Math.max(1.4, Math.round(w * 0.28));
+    const cx = x + (w - dot) / 2;
+    const y1 = y + h * 0.28;
+    const y2 = y + h * 0.62;
+    ctx.fillStyle = on ? glow : 'transparent';
+    if (on) { ctx.fillRect(cx - 0.8, y1 - 0.8, dot + 1.6, dot + 1.6); ctx.fillRect(cx - 0.8, y2 - 0.8, dot + 1.6, dot + 1.6); }
+    ctx.fillStyle = on ? segOn : segOff;
+    ctx.fillRect(cx, y1, dot, dot);
+    ctx.fillRect(cx, y2, dot, dot);
+  }
+
+  ctx.save();
+  // Область внутри дисплея с небольшим отступом
+  const padX = r.w * 0.08;
+  const padY = r.h * 0.14;
+  const innerX = r.x + padX;
+  const innerY = r.y + padY;
+  const innerW = r.w - padX * 2;
+  const innerH = r.h - padY * 2;
+
+  const colonW = innerW * 0.10;
+  const digitW = (innerW - colonW) / 4;
+  const gap = digitW * 0.22;
+  const dw = digitW - gap;
+
+  let x = innerX;
+  drawDigit(hh[0], x, innerY, dw, innerH); x += digitW;
+  drawDigit(hh[1], x, innerY, dw, innerH); x += digitW;
+  drawColon(x, innerY, colonW, innerH, blink); x += colonW;
+  drawDigit(mm[0], x, innerY, dw, innerH); x += digitW;
+  drawDigit(mm[1], x, innerY, dw, innerH);
+
+  ctx.restore();
+}
+
+function draw(t) {
+  if (!ctx) return;
+  const W = art.width, H = art.height;
+  if (!W || !H) return;
+
+  if (activeEntry && activeEntry.frames.length) {
+    const n = activeEntry.frames.length;
+    const animIdx = Math.floor((t / 1000) * FPS) % N_FRAMES;
+    // Пока остальные кадры досчитываются, держим последний готовый.
+    const fi = animIdx < n ? animIdx : n - 1;
+    lowImg.data.set(activeEntry.frames[fi]);
+    lowCtx.putImageData(lowImg, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(low, 0, 0, ROOM_W, ROOM_H, 0, 0, W, H);
+  } else {
+    ctx.fillStyle = '#101622';
+    ctx.fillRect(0, 0, W, H);
+  }
+  drawIconGlow();
+  drawStatsOverlay();
+  drawWindowOverlay();
+  drawShelfClock();
+  drawButton();
+}
+
+function resize() {
+  art.width = Math.max(1, window.innerWidth);
+  art.height = Math.max(1, window.innerHeight);
+  art.style.width = window.innerWidth + 'px';
+  art.style.height = window.innerHeight + 'px';
+  layoutButton();
+  draw(performance.now());
+}
+
+// ---------------------------------------------------------------------------
+// Анимация 6 FPS; на паузе следующий кадр не планируется
+// ---------------------------------------------------------------------------
+
+let rafId = 0;
+let nextFrame = 0;
+
+function schedule() {
+  if (rafId || paused || FREEZE) return;
+  rafId = requestAnimationFrame(frame);
+}
+
+function frame(now) {
+  rafId = 0;
+  if (paused) { nextFrame = 0; return; }
+  schedule();
+  if (!nextFrame) nextFrame = now;
+  if (now < nextFrame) return;
+  nextFrame += STEP;
+  if (now - nextFrame > STEP * 2) nextFrame = now + STEP;
+  draw(now);
+  updateDev(now);
+}
+
+// ---------------------------------------------------------------------------
+// Погода (Open-Meteo) — только в обычном режиме, не в freeze
+// ---------------------------------------------------------------------------
+
+function refreshWeather() {
+  if (FREEZE) return;
+  const seq = ++weatherSeq;
+  const city = P.city;
+  weatherLoading = true;
+  lastWeatherFetch = Date.now();
+  fetchWeather(city, LANG).then(function (info) {
+    if (seq !== weatherSeq) return;
+    weatherLoading = false;
+    // Сохраняем уже известные локализованные названия города.
+    if (weatherInfo && weatherInfo.cityNames && info && info.cityNames) {
+      info.cityNames = Object.assign({}, weatherInfo.cityNames, info.cityNames);
+      if (!info.cityName && info.cityNames[LANG]) info.cityName = info.cityNames[LANG];
+    }
+    weatherInfo = info;
+    ensureScene();
+  }).catch(function () {
+    if (seq !== weatherSeq) return;
+    weatherLoading = false;
+  });
+}
+
+function refreshWeatherSafe() {
+  // Фоновое обновление: при ошибке не затираем текущие данные.
+  if (FREEZE) return;
+  const seq = ++weatherSeq;
+  const city = P.city;
+  weatherLoading = true;
+  fetchWeather(city, LANG).then(function (info) {
+    if (seq !== weatherSeq) return;
+    weatherLoading = false;
+    if (!info) return;
+    if (weatherInfo) {
+      // Мержим: сохраняем старые поля, обновляем полученными.
+      const merged = Object.assign({}, weatherInfo, info);
+      merged.cityNames = Object.assign({}, weatherInfo.cityNames || {}, info.cityNames || {});
+      if (!merged.cityName && merged.cityNames[LANG]) merged.cityName = merged.cityNames[LANG];
+      // Не теряем температуру/город, если новый ответ пустой.
+      if (info.tempC == null && weatherInfo.tempC != null) merged.tempC = weatherInfo.tempC;
+      if (!info.cityName && weatherInfo.cityName) merged.cityName = weatherInfo.cityName;
+      weatherInfo = merged;
+    } else {
+      weatherInfo = info;
+    }
+    ensureScene();
+  }).catch(function () {
+    if (seq !== weatherSeq) return;
+    weatherLoading = false;
+    // оставляем старые weatherInfo
+  });
+}
+
+function minuteTick() {
+  if (FREEZE) return;
+  if (weatherInfo) {
+    // Час сцены мог смениться — ensureScene сам сравнит ключ.
+    ensureScene();
+    if (Date.now() - lastWeatherFetch > 10 * 60 * 1000) refreshWeather();
+  } else if (!weatherLoading) {
+    refreshWeather();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Сообщения хоста
+// ---------------------------------------------------------------------------
+
+function applySettings(v) {
+  if (!v) return;
+  let sceneDirty = false, haloDirty = false;
+  const keys = ['city', 'place', 'weather', 'halo', 'halobright', 'room', 'citylabel', 'monitor', 'laptop'];
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    if (!(k in v)) continue;
+    if (typeof v[k] !== typeof P[k]) continue;   // тип должен совпадать
+    if (v[k] === P[k]) continue;
+    P[k] = v[k];
+    if (k === 'halo') haloDirty = true;
+    else sceneDirty = true;
+  }
+  if (P.city !== lastCity) {
+    lastCity = P.city;
+    weatherInfo = null;
+    refreshWeather();
+    sceneDirty = true;
+  }
+  if (sceneDirty) ensureScene();
+  if (sceneDirty || haloDirty) {
+    draw(performance.now());
+    updateDev(performance.now());
+  }
+}
+
+function applyReset(v) {
+  const next = Object.assign({}, DEFAULTS, v || {});
+  applySettings(next);
+}
+
+function handle(m) {
+  if (!m || !m.t) return;
+
+  if (m.t === 'pause') {
+    paused = !!m.v;
+    if (!paused) schedule();
+    return;
+  }
+  if (m.t === 'settings') {
+    applySettings(m.v || {});
+    return;
+  }
+  if (m.t === 'reset') {
+    applyReset(m.v || {});
+    return;
+  }
+  if (m.t === 'lang') {
+    const v = String(m.v || '').toLowerCase();
+    const next = v.startsWith('ru') ? 'ru' : (v.startsWith('en') ? 'en' : null);
+    if (next && next !== LANG) {
+      LANG = next;
+      layoutButton();
+      // Для авто-города: если нет названия на новом языке, перезапрашиваем
+      // в фоне, но НЕ затираем уже показанные данные при ошибке.
+      if ((Number(P.city) || 0) === 0 && !FREEZE) {
+        const haveName = weatherInfo && weatherInfo.cityNames && weatherInfo.cityNames[LANG];
+        if (!haveName) refreshWeatherSafe();
+      }
+      draw(performance.now());
+      updateDev(performance.now());
+    }
+    return;
+  }
+  if (m.t === 'workarea') {
+    const wr = m.v || [];
+    const k = window.devicePixelRatio || 1;      // физические пиксели → CSS
+    if (wr.length >= 4 && wr[2] > 0 && wr[3] > 0) {
+      workarea = [wr[0] / k, wr[1] / k, wr[2] / k, wr[3] / k];
+      layoutButton();
+      draw(performance.now());
+    }
+    return;
+  }
+  if (m.t === 'stats') {
+    sysStats = m.v || null;
+    // отрисуется на следующем кадре анимации
+    return;
+  }
+  if (m.t !== 'icons') return;
+
+  const k = (typeof m.s === 'number' && m.s > 0) ? m.s : (window.devicePixelRatio || 1);
+  iconsVisible = !!m.vis;
+  icons = (m.r || []).map(function (q) {
+    return { x: q[0] / k, y: q[1] / k, w: (q[2] - q[0]) / k, h: (q[3] - q[1]) / k };
+  });
+  layoutButton();
+  draw(performance.now());
+  updateDev(performance.now());
+}
+
+// ---------------------------------------------------------------------------
+// Отладочная плашка (только вне ?wallpaper=1)
+// ---------------------------------------------------------------------------
+
+let devAt = 0;
+function updateDev(now) {
+  if (!dev || WALLPAPER) return;
+  if (now - devAt < 300) return;
+  devAt = now;
+  const s = activeScene || {};
+  dev.textContent =
+    'Pixel room · ' + (s.place || '—') + ' / ' + (s.sky || '—') + ' / ' + s.hour + ':00\n' +
+    'кадры ' + (activeEntry ? activeEntry.frames.length : 0) + '/' + N_FRAMES +
+    ' · ' + FPS + ' fps · иконок ' + (iconsVisible ? icons.length : 0) +
+    (iconsVisible ? '' : ' (скрыты)') +
+    (paused ? ' · пауза' : '');
+}
+
+// ---------------------------------------------------------------------------
+// Старт
+// ---------------------------------------------------------------------------
+
+art = document.getElementById('art');
+dev = document.getElementById('dev');
+ctx = art.getContext('2d', { alpha: false });
+low = document.createElement('canvas');
+low.width = ROOM_W;
+low.height = ROOM_H;
+lowCtx = low.getContext('2d');
+lowImg = lowCtx.createImageData(ROOM_W, ROOM_H);
+
+ensureScene();      // первый кадр появляется сразу (в freeze — все 12 синхронно)
+resize();
+
+addEventListener('resize', function () {
+  resize();
+  if (!FREEZE && !paused && !rafId) schedule();
+});
+
+if (!FREEZE) {
+  refreshWeather();
+  schedule();
+  setInterval(minuteTick, 60000);
+}
+
+// Кнопка «показать/скрыть иконки». В режиме обоев клики приходят только
+// в её прямоугольник (input shape окна), в обычном браузере — по всей странице.
+addEventListener('mousemove', function (e) {
+  const inside = inButton(e.clientX, e.clientY);
+  if (inside) setButtonLook(true, btn.down);
+  else if (btn.hover || btn.down) setButtonLook(false, false);
+});
+addEventListener('mousedown', function (e) {
+  if (e.button !== 0 || !inButton(e.clientX, e.clientY)) return;
+  setButtonLook(true, true);
+  e.preventDefault();
+});
+addEventListener('mouseup', function (e) {
+  if (!btn.down) return;
+  const inside = inButton(e.clientX, e.clientY);
+  setButtonLook(inside, false);
+  if (inside && e.button === 0) toggleIcons();
+});
+addEventListener('mouseleave', function () { setButtonLook(false, false); });
+addEventListener('contextmenu', function (e) {
+  if (inButton(e.clientX, e.clientY)) e.preventDefault();
+});
+
+// Хуки для тестов и записи GIF-превью (на работу сцены не влияют).
+window.__renderAt = function (t) { draw(t); return true; };
+window.__inject = handle;
+window.__state = function () {
+  const s = activeScene || {};
+  return {
+    place: s.place || null,
+    sky: s.sky || null,
+    hour: s.hour,
+    framesReady: activeEntry ? activeEntry.frames.length : 0,
+    framesTotal: N_FRAMES,
+    fps: FPS,
+    paused: paused,
+    freeze: FREEZE,
+    params: Object.assign({}, P),
+    icons: icons.length,
+    iconsVisible: iconsVisible,
+    lang: LANG,
+    workarea: workarea ? workarea.slice() : null,
+    button: btn.rect ? [btn.rect.x, btn.rect.y, btn.rect.w, btn.rect.h] : null,
+  };
+};
+window.__engine = {
+  scene: function () { return activeScene; },
+  params: P,
+};
+
+if (host) {
+  host.addEventListener('message', function (ev) {
+    try { handle(JSON.parse(ev.data)); } catch (e) { /* ignore */ }
+  });
+  host.postMessage('ready');
+  readySent = true;
+  sendButtonRect();
+}
+</script>
+</body>
+</html>

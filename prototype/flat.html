@@ -1400,7 +1400,7 @@ function startHostedMode() {
     if (m.t === 'settings') { applySettings(m.v || {}); return; }
     if (m.t === 'reset') { applySettings(Object.assign({}, DEFAULTS, m.v || {})); return; }
     if (m.t !== 'icons') return;
-    const k = window.devicePixelRatio || 1;       // физические пиксели → CSS-пиксели
+    const k = (typeof m.s === 'number' && m.s > 0) ? m.s : (window.devicePixelRatio || 1);
     icons = m.vis ? m.r.map(([l, t, r, b]) => ({ x: l / k, y: t / k, w: (r - l) / k, h: (b - t) / k })) : [];
     iconsSeen = true;
     commit(first);                                // в первый раз суша «прорастает» из моря, дальше берег плавно сдвигается

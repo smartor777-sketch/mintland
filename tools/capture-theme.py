@@ -49,11 +49,17 @@ def sample_icons(width, height, dpr=1):
 
 
 def render_frames(html, width, height, frames, period_ms, warmup_ms, icons=None,
-                  variant=None):
+                  variant=None, query=None):
     win = Gtk.OffscreenWindow()
     win.set_default_size(width, height)
     view = WebKit2.WebView()
     view.set_size_request(width, height)
+    # Как в themehost.py: без этого WebKit не отдаёт со страницы
+    # соседние .js/.mjs/.png при загрузке через file://.
+    try:
+        view.get_settings().set_allow_file_access_from_file_urls(True)
+    except Exception:  # noqa: BLE001
+        pass
     win.add(view)
     win.show_all()
 
@@ -133,6 +139,8 @@ def render_frames(html, width, height, frames, period_ms, warmup_ms, icons=None,
     # Вариант темы (?variant=…) — страница читает его так же, как settings.
     if variant:
         uri += "&variant=" + variant
+    if query:
+        uri += "&" + query.lstrip("?&")
     view.load_uri(uri)
 
     def on_timeout():
@@ -185,12 +193,14 @@ def main():
     ap.add_argument("--icons", default="grid", help="grid | нет — тестовая раскладка иконок")
     ap.add_argument("--variant", default=None,
                     help="вариант темы (variant из themes.json), например fireflies")
+    ap.add_argument("--query", default=None,
+                    help="доп. параметры URL страницы, например place=moscou&sky=snow&hour=17")
     args = ap.parse_args()
 
     w, h = (int(x) for x in args.size.lower().split("x"))
     icons = sample_icons(w, h) if args.icons != "нет" else None
     frames = render_frames(args.html, w, h, args.frames, args.period, args.warmup,
-                           icons, args.variant)
+                           icons, args.variant, args.query)
     save_gif(frames, args.out, args.width, args.period)
     print("%s: %d кадров, %dx%d → %s (%d КБ)" % (
         args.html.name, len(frames), args.width,
