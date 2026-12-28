@@ -985,8 +985,10 @@ class Switcher(Gtk.Window):
         outer.pack_start(self.note_label, False, False, 0)
 
         self.show_all()
-
-
+        # show_all() может сбросить Stack на первую страницу — возвращаем
+        # раздел выбранной темы (иначе при старте с «Картой» или «Пиксельной
+        # комнатой» показывались бы карточки «Природы»).
+        self._set_category(self.active_category)
 
     def _set_category(self, cat_id):
         if cat_id not in self.category_buttons:

@@ -18,7 +18,15 @@ Mintland is an animated desktop wallpaper for Linux Mint (Cinnamon/X11): a live 
 
 **Панель управления** — пункт **Mintland** в меню приложений:
 
-![Панель управления Mintland](docs/switcher-ru-v060.png)
+![Панель управления Mintland](docs/switcher-ru.png)
+
+**Разделы** переключателя:
+
+| Природа | Карты |
+|---|---|
+| ![Раздел «Природа»](docs/switcher-ru-nature.png) | ![Раздел «Карты»](docs/switcher-ru-maps.png) |
+| **Пиксель-арт** | |
+| ![Раздел «Пиксель-арт»](docs/switcher-ru-pixelart.png) | В каждом разделе — карточки тем и настройки выбранной темы: у «Пиксельной комнаты» это погода и вид, свечение иконок и системные экраны. |
 
 **Темы** — анимированные превью (GIF):
 

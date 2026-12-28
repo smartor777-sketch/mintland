@@ -14,7 +14,15 @@ Inspired by [Deskland](https://github.com/BLEZZ0102/Deskland) and [Animated-Pixe
 
 **Control panel** — the **Mintland** entry in the applications menu:
 
-![Mintland control panel](docs/switcher-en-v060.png)
+![Mintland control panel](docs/switcher-en.png)
+
+**Switcher sections:**
+
+| Nature | Maps |
+|---|---|
+| ![Nature section](docs/switcher-en-nature.png) | ![Maps section](docs/switcher-en-maps.png) |
+| **Pixel art** | |
+| ![Pixel art section](docs/switcher-en-pixelart.png) | Each section shows theme cards and the settings of the selected theme: for Pixel room these are weather and view, icon glow and system screens. |
 
 **Themes** — animated previews (GIF):
 
