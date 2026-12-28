@@ -9,9 +9,7 @@ desktop environments are not supported.
 
 # Mintland на Linux Mint (Cinnamon/X11)
 
-Проект: порт Windows-программы [Deskland](https://github.com/BLEZZ0102/Deskland)
-(адаптивные обои, сцена реагирует на позиции иконок рабочего стола) под
-Linux Mint (Cinnamon / X11).
+Проект по мотивам [Deskland](https://github.com/BLEZZ0102/Deskland) и [Animated-Pixel-Wallpaper](https://github.com/NetWiis/Animated-Pixel-Wallpaper-) (адаптивные обои, сцена реагирует на позиции иконок рабочего стола) под Linux Mint (Cinnamon / X11).
 
 **Статус:** функциональная версия **v0.6.0**: темы природы, карт и пиксель-арт
 (включая «Пиксельную комнату»); иконки кликабельны, вкл/выкл работают повторно,

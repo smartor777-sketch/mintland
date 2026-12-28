@@ -2,9 +2,7 @@
 
 *[Русская версия](README.md)*
 
-A port of the Windows program [Deskland](https://github.com/BLEZZ0102/Deskland)
-to Linux Mint (Cinnamon / X11). Deskland draws adaptive wallpaper: the scene
-reacts to the positions of your desktop icons.
+Inspired by [Deskland](https://github.com/BLEZZ0102/Deskland) and [Animated-Pixel-Wallpaper](https://github.com/NetWiis/Animated-Pixel-Wallpaper-), Mintland brings adaptive animated wallpaper to Linux Mint (Cinnamon / X11): the scene reacts to the positions of your desktop icons.
 
 **Status:** functional version **v0.6.0** — nature, map and pixel-art themes
 (including **Pixel room**); icons stay clickable, on/off works repeatedly,
