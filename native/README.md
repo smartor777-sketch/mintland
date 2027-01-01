@@ -3,16 +3,18 @@
 Цель — не зависеть от Nemo на X11: сцена должна жить под штатными иконками
 рабочего стола конкретного окружения.
 
-## Что уже сделано и проверено (01.01.2027)
+## Что проверено
 
-Проверено на Debian 13.8 в QEMU/KVM (скриншоты и логи —
-`/home/alex/vm/mintland/`).
+Тесты — в QEMU/KVM VM (Debian 13.8 с установленными XFCE/MATE/KDE Plasma и
+пакетами, собранными из исходников соответствующих версий).
 
-| Компонент | Тип | Результат на Debian 13.8 |
+| Компонент | Тип | Результат |
 |---|---|---|
-| XFCE 4.20 / xfdesktop 4.20.1 | патч к xfdesktop | ✅ сцена под штатными иконками xfdesktop, панель и меню работают; после `wall-off.sh` обои восстанавливаются |
-| MATE 1.26 / Caja 1.26.4 | патч к Caja | ✅ сцена под штатными иконками Caja; после `wall-off.sh` обои восстанавливаются |
-| KDE Plasma 6.3.6 | нативный плагин обоев Plasma (`WallpaperItem` + QtWebEngine) | ✅ плагин загружается в plasmashell, сцена видна под иконками Plasma (в VM проверено на `night.html`; WebGL-темы в VM упираются в программный QtWebEngine) |
+| KDE Plasma 6.3.6 (X11) | нативный плагин обоев (`WallpaperItem` + QtWebEngine) | ✅ плагин рисует `night.html` и `pixelroom.html` под иконками Plasma; тема/параметры/язык применяются на лету; позиции иконок и авто-пауза работают; настройки плагина открываются |
+| XFCE / xfdesktop 4.20.1 (Debian 13; Mint 27 `4.20.1-1ubuntu3+mint27`; Ubuntu 26.04) | патч `xfdesktop-4.20-transparent-background.patch` | ✅ сцена под штатными иконками xfdesktop, панель и меню работают; после `wall-off.sh` обои восстанавливаются |
+| XFCE / xfdesktop 4.18.1 (Ubuntu 24.04 / Mint 22 `4.18.1-1build3`) | патч `xfdesktop-4.18-transparent-background.patch` | ✅ собрано и проверено в VM: сцена под иконками, после `wall-off.sh` обои восстанавливаются |
+| MATE / Caja 1.26.4 (Debian 13; Mint 27 `1.26.4+mint1+mint27`) | патч `caja-1.26-transparent-background.patch` | ✅ сцена под иконками Caja; после `wall-off.sh` обои восстанавливаются |
+| MATE / Caja 1.26.0 (Ubuntu 24.04 / Mint 22 `1.26.0-1ubuntu1`) | тот же патч `caja-1.26-transparent-background.patch` | ✅ собрано и проверено в VM: сцена под иконками, после `wall-off.sh` обои восстанавливаются |
 
 ## Протокол для патчей XFCE/MATE
 
@@ -32,63 +34,118 @@
    если xfdesktop/Caja не патчен, запуск Mintland отклоняется с подсказкой
    (или можно использовать Nemo).
 
-### Сборка патча xfdesktop (Debian 13)
+### Сборка патча xfdesktop
+
+Подходит любой из патчей:
+`xfdesktop-4.20-transparent-background.patch` для 4.20.x (Debian 13, Mint 27 /
+Ubuntu 26.04) или `xfdesktop-4.18-transparent-background.patch` для 4.18.x
+(Ubuntu 24.04 / Mint 22).
 
 ```bash
 sudo apt-get install build-essential debhelper devscripts
 sudo apt-get build-dep -y xfdesktop4
 cd /tmp && apt-get source xfdesktop4
-cd xfdesktop4-4.20.1
+cd xfdesktop4-*            # версия из вашего дистрибутива
 patch -p1 < /path/to/native/xfce/xfdesktop-4.20-transparent-background.patch
+# для 4.18.x:
+# patch -p1 < /path/to/native/xfce/xfdesktop-4.18-transparent-background.patch
 dpkg-buildpackage -b -us -uc
-sudo apt install ../xfdesktop4_4.20.1-1_amd64.deb
+sudo apt install ../xfdesktop4_*.deb ../xfdesktop4-data_*.deb
 ```
 
-### Сборка патча Caja (Debian 13)
+Для Mint/Ubuntu с включёнными исходниками (`deb-src`) то же самое работает
+после `apt-get source xfdesktop4` (пакеты Mint 27 и Ubuntu 24.04 проверены
+сборкой и запуском в VM).
+
+### Сборка патча Caja
+
+Один патч `caja-1.26-transparent-background.patch` применяется и к Caja
+1.26.0 (Ubuntu 24.04 / Mint 22), и к 1.26.4 (Debian 13, Mint 27).
 
 ```bash
 sudo apt-get build-dep -y caja
 cd /tmp && apt-get source caja
-cd caja-1.26.4
+cd caja-1.26.*
 patch -p1 < /path/to/native/mate/caja-1.26-transparent-background.patch
 dpkg-buildpackage -b -us -uc
-sudo apt install ../caja_1.26.4-1_amd64.deb
+sudo apt install ../caja_*.deb ../caja-common_*.deb ../libcaja-extension1_*.deb
 ```
-
-Патчи написаны под версии Debian 13 (`xfdesktop 4.20.1`, `Caja 1.26.4`).
-Для Linux Mint/Ubuntu версии могут отличаться — нужен форвард-порт или
-отправка патчей в upstream (идея полезна самим DE: прозрачный фон рабочего
-стола при включённом композиторе).
 
 ## KDE Plasma: плагин обоев
 
-Файлы: `native/kde/org.mintland.wallpaper/`.
+Файлы:
+
+- `native/kde/org.mintland.wallpaper/` — KPackage-плагин Plasma 6:
+  `metadata.json`, `contents/ui/main.qml`, `contents/ui/config.qml`,
+  `contents/config/main.xml`;
+- `native/kde/mintland-kde-helper.py` — поставщик JSON-состояния для QML
+  (тема/параметры/язык из `~/.config/mintland/settings.json`, позиции
+  иконок Plasma, рабочая область).
+
+Пакет `.deb` уже ставит плагин в
+`/usr/share/plasma/wallpapers/org.mintland.wallpaper` и helper в
+`/usr/lib/mintland/mintland-kde-helper.py`. После установки выберите
+**Mintland** в «Настройках рабочего стола и обоев» Plasma (или пропишите
+`wallpaperplugin=org.mintland.wallpaper` в секции `[Containments][1]` файла
+`~/.config/plasma-org.kde.plasma.desktop-appletsrc`).
+
+Для Plasma 6 нужен QML-модуль QtWebEngine (`qml6-module-qtwebengine` в
+Debian/Ubuntu/Mint; в пакете Mintland он в `Suggests`). Плагин использует
+штатные модули `org.kde.plasma.plasma5support` и `org.kde.taskmanager`,
+входящие в `plasma-workspace`.
+
+Ручная установка из репозитория (если пакет не ставился):
 
 ```bash
 sudo apt install qml6-module-qtwebengine
-mkdir -p ~/.local/share/plasma/wallpapers
-cp -r native/kde/org.mintland.wallpaper ~/.local/share/plasma/wallpapers/
+sudo mkdir -p /usr/share/plasma/wallpapers /usr/lib/mintland
+sudo cp -r native/kde/org.mintland.wallpaper /usr/share/plasma/wallpapers/
+sudo cp native/kde/mintland-kde-helper.py /usr/lib/mintland/
+sudo cp -r adapters /usr/lib/mintland/
+sudo chmod 755 /usr/lib/mintland/mintland-kde-helper.py
 systemctl --user restart plasma-plasmashell.service
-# выбрать Mintland в Настройках рабочего стола → Обои,
-# либо прописать wallpaperplugin=org.mintland.wallpaper в
-# ~/.config/plasma-org.kde.plasma.desktop-appletsrc (секция [Containments][1])
 ```
 
-Сейчас прототип загружает `file:///usr/share/mintland/prototype/flat.html?wallpaper=1`
-(в VM для проверки использовался `night.html`, т.к. QtWebEngine в QEMU без
-GPU блокирует WebGL2). Следующие шаги для KDE-плагина:
+Что умеет плагин:
 
-- настройка темы/параметров через конфигурацию Plasma (сейчас URL зашит в QML);
-- передача позиций иконок Plasma в сцену (для реакций тем на иконки);
-- авто-пауза через KWin/D-Bus;
-- упаковка плагина в отдельный `.deb`/KPackage.
+- **Тема, параметры и язык** читаются из `~/.config/mintland/settings.json`
+  (его ведёт приложение Mintland) и подхватываются на лету: переключение
+  темы перезагружает страницу, изменение ползунков приходит сообщением
+  `settings`, язык — `lang`. В настройках плагина Plasma есть пояснение и
+  кнопка «Open Mintland settings…».
+- **Позиции иконок Plasma:** helper читает `positions=` из
+  `plasma-org.kde.plasma.desktop-appletsrc` (`[Containments][N][General]`,
+  `sortMode=-1`). Если ручных позиций ещё нет (свежий стол или сортировка),
+  раскладывает иконки по штатной сетке Folder View с учётом `iconSize`,
+  `labelWidth`, `textLines` и `arrangement`. Учитываются `scale`/HiDPI и
+  `workarea` (без панели; через `_NET_WORKAREA`, иначе весь экран).
+- **Авто-пауза:** вычисляется в QML по модели окон Plasma
+  (`org.kde.taskmanager`, `activeTask`): полноэкранное/развёрнутое окно или
+  окно, перекрывающее ≥ 92% экрана, ставит сцену на паузу; работает без
+  KWin-скриптов и D-Bus-демона. Проверено на X11 в VM; Wayland использует
+  тот же путь `TasksModel` (отдельно в VM не проверялся).
+- **Примечание:** кнопка «показать/скрыть иконки» тем (например, в
+  «Пиксельной комнате») в KDE не управляет иконками Plasma — ими владеет
+  plasmashell; сообщения `toggle-icons` плагин игнорирует.
 
-## Ограничения прототипов
+Проверено в VM Debian 13.8 / Plasma 6.3.6 (X11): загрузка `night.html` и
+`pixelroom.html`, смена темы и параметров на лету, передача позиций иконок
+(включая автосетку и ручные позиции), пауза при полноэкранном окне
+(сцена замирает), `workarea` 1280×760 при панели 40 px, страница настроек
+плагина. WebGL-темы (например, «Пляж») в QEMU без GPU упираются в
+блокировку WebGL2 в QtWebEngine; на машине с нормальным GPU они работают.
+
+## Ограничения нативных интеграций
 
 - Патчи XFCE/MATE требуют композитора (xfwm4/Marco с compositing; в Debian 13
-  включён по умолчанию).
-- KDE-плагин проверен в VM только с canvas2D-темой (`night.html`);
-  WebGL-темы требуют нормального GPU или настройки QtWebEngine.
+  и Mint включён по умолчанию). Проверка идёт по свойству `_MINTLAND_LAYER`
+  на корневом окне X11.
+- KDE-плагин требует Plasma 6 и `qml6-module-qtwebengine`; проверен в VM на
+  X11. В QEMU без GPU QtWebEngine блокирует WebGL2 — проверяйте WebGL-темы
+  на реальном GPU.
 - Авто-пауза и кнопка «показать/скрыть иконки» для xfdesktop/Caja используют
-  тот же `X11WindowDesktop`-адаптер, что и Nemo; для KDE-плагина это ещё
-  предстоит реализовать.
+  тот же `X11WindowDesktop`-адаптер, что и Nemo; в KDE авто-пауза своя (через
+  `org.kde.taskmanager`), а кнопка иконок недоступна (иконками управляет
+  Plasma).
+- Мультимониторные конфигурации в нативных интеграциях отдельно не
+  проверялись.

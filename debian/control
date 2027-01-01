@@ -23,17 +23,22 @@ Recommends: nemo,
             libgtk-layer-shell0,
             x11-xserver-utils
 Suggests: cinnamon,
+          qml6-module-qtwebengine,
           x11-utils,
           wmctrl
-Description: animated clickable desktop wallpaper for Cinnamon (X11/Wayland)
+Description: animated clickable desktop wallpaper (Cinnamon/XFCE/MATE/KDE)
  Mintland draws an animated scene behind the desktop icons on Linux Mint
  Cinnamon, both in X11 and Wayland sessions. The scene reacts to icon
- positions and keeps the icons clickable. Sources for native X11
- integrations (Plasma wallpaper plugin; patches for xfdesktop and Caja)
- are included in /usr/share/doc/mintland/native/.
+ positions, keeps the icons clickable and pauses automatically when a
+ window covers the desktop.
  .
- It requires Nemo, which provides the desktop icons and their positions.
- On Wayland it also needs a compositor with wlr-layer-shell support
- (Cinnamon 6.8+ / Muffin 6.7.5+) and libgtk-layer-shell0. On X11 other
- desktop environments need the native xfdesktop/Caja patch or Nemo in the
- role of desktop icon manager.
+ On X11 it also integrates natively with XFCE (xfdesktop patch), MATE
+ (Caja patch) and KDE Plasma (bundled wallpaper plugin), and works with
+ Nemo on any EWMH window manager. Patch sources and build instructions
+ for the native integrations are included in
+ /usr/share/doc/mintland/native/.
+ .
+ Cinnamon uses Nemo, which provides the desktop icons and their
+ positions. Wayland needs a compositor with wlr-layer-shell support
+ (Cinnamon 6.8+ / Muffin 6.7.5+) and libgtk-layer-shell0. KDE Plasma
+ needs qml6-module-qtwebengine (or QtWebEngine QML in Plasma 6).

@@ -2,7 +2,7 @@
 
 > **Документ:** этапы универсализации Mintland для Debian и других дистрибутивов Linux.  
 > **Дата:** 01.01.2027.  
-> **Статус:** этапы 1–4 выполнены (X11-адаптеры, локальные проверки, VM-тесты на Debian 13, релиз v0.7.0); этап 5 (Wayland-варианты) не начат.  
+> **Статус:** этапы 1–4 выполнены (X11-адаптеры, локальные проверки, VM-тесты на Debian 13, релиз v0.7.0); в v0.8.0 доведены нативные интеграции XFCE/MATE/KDE (включая KDE-плагин и патчи для Mint/Ubuntu); полноценный этап 5 для Wayland (GNOME, wlroots, KDE Wayland VM) не начат.
 > **Связь:** продолжение [`WAYLAND.md`](WAYLAND.md) после релиза v0.6.1; текущий Cinnamon/X11 и Cinnamon/Wayland-путь сохраняется как один из адаптеров.
 
 ## 0. Порядок этапов
@@ -203,25 +203,35 @@ Wayland-регрессия Cinnamon (6.8+/Muffin 6.7.5+) проверяется 
   wlroots; на X11 при желании — нативные плагины для XFCE/MATE/KDE вместо
   Nemo.
 
-## 8. Нативные плагины XFCE/MATE/KDE — прототипы (01.01.2027)
+## 8. Нативные интеграции XFCE/MATE/KDE (02.01.2027, v0.8.0)
 
-После VM-тестов начата ветка нативных интеграций без зависимости от Nemo
+Нативные интеграции без зависимости от Nemo доведены и проверены в VM
 (`native/README.md`):
 
-- **XFCE 4.20.1:** патч `native/xfce/xfdesktop-4.20-transparent-background.patch`
-  делает окно xfdesktop RGBA и прозрачным, пока на корне установлено свойство
-  `_MINTLAND_LAYER` (его ставит `themehost.py`). В Debian 13 проверено:
-  сцена под штатными иконками xfdesktop, после `wall-off.sh` обои возвращаются.
-- **MATE / Caja 1.26.4:** аналогичный патч
-  `native/mate/caja-1.26-transparent-background.patch`; в Debian 13 проверено:
-  сцена под иконками Caja, после `wall-off.sh` обои возвращаются.
-- **KDE Plasma 6.3.6:** нативный плагин обоев
-  `native/kde/org.mintland.wallpaper` (`WallpaperItem` + `QtWebEngine`);
-  загружается в plasmashell и рисует сцену под иконками Plasma. В VM
-  проверен на `night.html` (canvas2D); WebGL-темы в QEMU без GPU
-  блокируются QtWebEngine.
+- **XFCE / xfdesktop:** патч `native/xfce/xfdesktop-4.20-transparent-background.patch`
+  (4.20.x) и `native/xfce/xfdesktop-4.18-transparent-background.patch` (4.18.x)
+  делают окно xfdesktop RGBA и прозрачным, пока на корне установлено свойство
+  `_MINTLAND_LAYER` (его ставит `themehost.py`). Проверено: Debian 13
+  (xfdesktop 4.20.1), Mint 27 (`4.20.1-1ubuntu3+mint27`), Ubuntu 24.04
+  (`4.18.1-1build3`) — сцена под штатными иконками, после `wall-off.sh` обои
+  возвращаются.
+- **MATE / Caja:** патч `native/mate/caja-1.26-transparent-background.patch`
+  применяется к Caja 1.26.0 и 1.26.4. Проверено: Debian 13 и Mint 27
+  (`1.26.4+mint1+mint27`), Ubuntu 24.04 (`1.26.0-1ubuntu1`) — сцена под
+  иконками Caja, после `wall-off.sh` обои возвращаются.
+- **KDE Plasma 6 (плагин обоев):** `native/kde/org.mintland.wallpaper`
+  (`WallpaperItem` + `QtWebEngine`) и `mintland-kde-helper.py` ставятся
+  пакетом в `/usr/share/plasma/wallpapers/` и `/usr/lib/mintland/`. Плагин
+  читает тему/параметры/язык из `settings.json` на лету, передаёт позиции
+  иконок Plasma (ручные `positions=` и автосетку Folder View), workarea и
+  масштаб, а авто-паузу считает через `org.kde.taskmanager`. Проверено в VM
+  Debian 13.8 / Plasma 6.3.6 (X11): `night.html` и `pixelroom.html`, смена
+  темы/параметров на лету, позиции иконок, пауза при полноэкранном окне
+  (сцена замирает), страница настроек плагина. WebGL-темы в QEMU без GPU
+  блокируются QtWebEngine; Wayland-путь авто-паузы использует ту же модель
+  окон, но отдельно в VM не проверялся.
 
-Патчи XFCE/MATE написаны под версии Debian 13 (для Mint/Ubuntu нужен
-форвард-порт или upstream). KDE-плагину ещё нужны настройки темы, позиции
-иконок Plasma и авто-пауза; xfdesktop/Caja используют общий
-`X11WindowDesktop`-адаптер (порядок, input-hole, скрытие иконок).
+Остаются upstream-патчи для xfdesktop/Caja, проверка KDE-плагина в Wayland-VM
+и мультимониторные конфигурации. xfdesktop/Caja используют общий
+`X11WindowDesktop`-адаптер (порядок, input-hole, скрытие иконок); в KDE
+иконками управляет Plasma, поэтому кнопка скрытия иконок тем не задействована.

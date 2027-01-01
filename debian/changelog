@@ -1,3 +1,23 @@
+mintland (0.8.0) unstable; urgency=medium
+
+  * KDE Plasma wallpaper plugin: live theme/parameter/language sync from
+    ~/.config/mintland/settings.json via mintland-kde-helper.py; Plasma
+    icon positions (manual positions= and default Folder View grid);
+    auto-pause through org.kde.taskmanager (X11 and Wayland); workarea and
+    scale messages; configuration page with button to open Mintland.
+  * Package the KDE plugin in /usr/share/plasma/wallpapers/ and its helper
+    in /usr/lib/mintland/; suggest qml6-module-qtwebengine. The helper no
+    longer imports Gdk for normal runs (geometry comes from QML).
+  * Add a theme bridge shim for the QtWebEngine host (KDE) that steps aside
+    when WebKit themehost supplies window.chrome.webview.
+  * Forward-port/verify XFCE and MATE patches on Mint/Ubuntu package
+    versions: xfdesktop 4.20.1 (Mint 27 / Ubuntu 26.04) and 4.18.1
+    (Ubuntu 24.04 / Mint 22), Caja 1.26.4 (Mint 27) and 1.26.0
+    (Ubuntu 24.04 / Mint 22); add xfdesktop-4.18 patch.
+  * Docs: update native integration instructions, README and changelog.
+
+ -- Alex <smartor777@gmail.com>  Sat, 02 Jan 2027 01:33:00 +0300
+
 mintland (0.7.0) unstable; urgency=medium
 
   * Wayland/Cinnamon: the show/hide icons button now works through a

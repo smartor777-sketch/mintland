@@ -1,0 +1,93 @@
+--- a/src/xfce-desktop.c
++++ b/src/xfce-desktop.c
+@@ -174,6 +174,41 @@
+                                           GdkEventAny *evt);
+ static void xfce_desktop_style_updated(GtkWidget *w);
+ 
++#define MINTLAND_LAYER_ATOM "_MINTLAND_LAYER"
++
++static gboolean
++mintland_layer_active(void)
++{
++    GdkWindow *root = gdk_screen_get_root_window(gdk_screen_get_default());
++    GdkAtom atom = gdk_atom_intern_static_string(MINTLAND_LAYER_ATOM);
++    GdkAtom actual_type = GDK_NONE;
++    gint actual_format = 0, actual_length = 0;
++    guchar *data = NULL;
++    gboolean ok;
++
++    if (root == NULL)
++        return FALSE;
++    ok = gdk_property_get(root, atom, GDK_NONE, 0, 1, FALSE,
++                          &actual_type, &actual_format, &actual_length, &data);
++    if (data != NULL)
++        g_free(data);
++    return ok && actual_length > 0;
++}
++
++static gboolean
++mintland_poll_layer(gpointer data)
++{
++    GtkWidget *widget = GTK_WIDGET(data);
++    gboolean now = mintland_layer_active();
++    gboolean last = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(widget), "mintland-layer-active"));
++
++    if (now != last) {
++        g_object_set_data(G_OBJECT(widget), "mintland-layer-active", GINT_TO_POINTER(now));
++        gtk_widget_queue_draw(widget);
++    }
++    return G_SOURCE_CONTINUE;
++}
++
+ static void xfce_desktop_set_single_workspace_mode(XfceDesktop *desktop,
+                                                    gboolean single_workspace);
+ static void xfce_desktop_set_single_workspace_number(XfceDesktop *desktop,
+@@ -1147,6 +1182,21 @@
+     gtk_window_set_screen(GTK_WINDOW(desktop), desktop->priv->gscreen);
+     xfdesktop_get_screen_dimensions (desktop->priv->gscreen, &sw, &sh);
+ 
++    /* Mintland: allow a transparent desktop background with a compositor. */
++    {
++        GdkScreen *screen = desktop->priv->gscreen;
++        GdkVisual *visual = gdk_screen_get_rgba_visual(screen);
++        if (visual != NULL && gdk_screen_is_composited(screen)) {
++            gtk_widget_set_visual(widget, visual);
++            gtk_widget_set_app_paintable(widget, TRUE);
++            gdk_property_change(gdk_screen_get_root_window(screen),
++                                gdk_atom_intern_static_string("_MINTLAND_DESKTOP_TRANSPARENT"),
++                                gdk_atom_intern_static_string("STRING"), 8,
++                                GDK_PROP_MODE_REPLACE, (const guchar *)"1", 1);
++        }
++    }
++    g_timeout_add(250, mintland_poll_layer, widget);
++
+     g_signal_connect(G_OBJECT(desktop->priv->gscreen),
+                      "monitors-changed",
+                      G_CALLBACK(xfce_desktop_monitors_changed),
+@@ -1370,10 +1420,26 @@
+ xfce_desktop_draw(GtkWidget *w,
+                   cairo_t *cr)
+ {
++    XfceDesktop *desktop = XFCE_DESKTOP(w);
+     GList *children, *l;
+ 
+     /*TRACE("entering");*/
+ 
++    if (mintland_layer_active() && gdk_screen_is_composited(gtk_widget_get_screen(w))) {
++        /* Clear to transparent so Mintland layer below shows through. */
++        cairo_save(cr);
++        cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
++        cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, 0.0);
++        cairo_paint(cr);
++        cairo_restore(cr);
++    } else if (desktop->priv->bg_surface != NULL) {
++        cairo_save(cr);
++        cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
++        cairo_set_source_surface(cr, desktop->priv->bg_surface, 0, 0);
++        cairo_paint(cr);
++        cairo_restore(cr);
++    }
++
+     children = gtk_container_get_children(GTK_CONTAINER(w));
+     for(l = children; l; l = l->next) {
+         gtk_container_propagate_draw(GTK_CONTAINER(w),

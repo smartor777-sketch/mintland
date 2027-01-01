@@ -1,6 +1,29 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
+<script>
+/* Хост-мост для KDE Plasma плагина (QtWebEngine): themehost.py на WebKit
+   подставляет свой window.chrome.webview раньше, поэтому здесь срабатывает
+   только если его нет. Сообщения уходят в console.log, их ловит QML. */
+(function () {
+    if (window.chrome && window.chrome.webview) return;
+    if (!/[?&]wallpaper=1/.test(location.search)) return;
+    var listeners = [];
+    window.chrome = { webview: {
+        addEventListener: function (type, cb) {
+            if (type === 'message') listeners.push(cb);
+        },
+        postMessage: function (msg) {
+            try { console.log('MINTLAND_MSG:' + String(msg)); } catch (e) {}
+        }
+    } };
+    window.__mintlandRecv = function (json) {
+        for (var i = 0; i < listeners.length; i++) {
+            try { listeners[i]({ data: json }); } catch (e) {}
+        }
+    };
+})();
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mintland · Ночь</title>

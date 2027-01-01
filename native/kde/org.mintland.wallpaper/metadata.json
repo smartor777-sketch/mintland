@@ -11,7 +11,7 @@
         "Id": "org.mintland.wallpaper",
         "License": "MIT",
         "Name": "Mintland",
-        "Version": "0.1.0"
+        "Version": "0.2.0"
     },
     "X-KDE-ParentApp": "org.kde.plasmashell"
 }

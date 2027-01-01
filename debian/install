@@ -3,6 +3,8 @@ themehost.py usr/lib/mintland/
 layershell.py usr/lib/mintland/
 iconsource.py usr/lib/mintland/
 adapters usr/lib/mintland/
+native/kde/mintland-kde-helper.py usr/lib/mintland/
+native/kde/org.mintland.wallpaper usr/share/plasma/wallpapers/
 wall-on.sh usr/lib/mintland/
 wall-off.sh usr/lib/mintland/
 start-layer.sh usr/lib/mintland/

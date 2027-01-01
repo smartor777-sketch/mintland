@@ -2,7 +2,7 @@
 
 > **Document:** stages of making Mintland universal for Debian and other Linux distributions.  
 > **Date:** 01.01.2027.  
-> **Status:** stages 1–4 complete (X11 adapters, local checks, VM tests on Debian 13, v0.7.0 release); stage 5 (Wayland variants) not started.  
+> **Status:** stages 1–4 complete (X11 adapters, local checks, VM tests on Debian 13, v0.7.0 release); v0.8.0 finishes the native XFCE/MATE/KDE integrations (including the KDE plugin and Mint/Ubuntu patches); the full stage 5 for Wayland (GNOME, wlroots, KDE Wayland VM) has not started.
 > **Related:** continuation of [`WAYLAND.md`](WAYLAND.md) after the v0.6.1 release; the current Cinnamon/X11 and Cinnamon/Wayland path is preserved as one of the adapters.
 
 ## 0. Stage order
@@ -201,25 +201,36 @@ are in `/home/alex/vm/mintland/` on the development machine.
 - Stage 5 (Wayland): KDE Plasma (wallpaper plugin), GNOME (extension), wlroots
   variants; optionally native X11 plugins for XFCE/MATE/KDE instead of Nemo.
 
-## 8. Native XFCE/MATE/KDE plugins — prototypes (01.01.2027)
+## 8. Native XFCE/MATE/KDE integrations (02.01.2027, v0.8.0)
 
-After the VM tests, a branch of native integrations without Nemo was started
+Native integrations without Nemo are finished and verified in VMs
 (see `native/README.md`):
 
-- **XFCE 4.20.1:** `native/xfce/xfdesktop-4.20-transparent-background.patch`
-  makes the xfdesktop window RGBA and transparent while the root property
-  `_MINTLAND_LAYER` is set (written by `themehost.py`). Verified on Debian 13:
-  scene under native xfdesktop icons; wallpaper restored after `wall-off.sh`.
-- **MATE / Caja 1.26.4:** a similar patch
-  `native/mate/caja-1.26-transparent-background.patch`; verified on Debian 13:
-  scene under Caja icons; wallpaper restored after `wall-off.sh`.
-- **KDE Plasma 6.3.6:** native wallpaper plugin
-  `native/kde/org.mintland.wallpaper` (`WallpaperItem` + `QtWebEngine`) loads
-  in plasmashell and renders the scene under Plasma icons. In the VM it was
-  tested with `night.html` (canvas2D); QtWebEngine blocks WebGL themes in QEMU
-  without a GPU.
+- **XFCE / xfdesktop:** `native/xfce/xfdesktop-4.20-transparent-background.patch`
+  (4.20.x) and `native/xfce/xfdesktop-4.18-transparent-background.patch`
+  (4.18.x) make the xfdesktop window RGBA and transparent while the root
+  property `_MINTLAND_LAYER` is set (written by `themehost.py`). Verified on
+  Debian 13 (xfdesktop 4.20.1), Mint 27 (`4.20.1-1ubuntu3+mint27`) and Ubuntu
+  24.04 (`4.18.1-1build3`): scene under native icons, wallpaper restored after
+  `wall-off.sh`.
+- **MATE / Caja:** `native/mate/caja-1.26-transparent-background.patch` applies
+  to Caja 1.26.0 and 1.26.4. Verified on Debian 13 and Mint 27
+  (`1.26.4+mint1+mint27`) and Ubuntu 24.04 (`1.26.0-1ubuntu1`): scene under
+  Caja icons, wallpaper restored after `wall-off.sh`.
+- **KDE Plasma 6 (wallpaper plugin):** `native/kde/org.mintland.wallpaper`
+  (`WallpaperItem` + `QtWebEngine`) and `mintland-kde-helper.py` are installed
+  by the package into `/usr/share/plasma/wallpapers/` and `/usr/lib/mintland/`.
+  The plugin reads theme/parameters/language from `settings.json` live, passes
+  Plasma icon positions (manual `positions=` and the default Folder View grid),
+  workarea and scale, and computes auto-pause through `org.kde.taskmanager`.
+  Verified in a Debian 13.8 / Plasma 6.3.6 X11 VM: `night.html` and
+  `pixelroom.html`, live theme/parameter changes, icon positions, pause on a
+  covering fullscreen window (scene freezes), and the plugin settings page.
+  WebGL themes are blocklisted by QtWebEngine in QEMU without a GPU; the
+  Wayland auto-pause path uses the same TaskManager model but was not tested
+  separately in a VM.
 
-The XFCE/MATE patches target Debian 13 versions (Mint/Ubuntu need a forward
-port or upstreaming). The KDE plugin still needs theme configuration, Plasma
-icon positions and auto-pause; xfdesktop/Caja reuse the common
-`X11WindowDesktop` adapter (ordering, input hole, hiding icons).
+Still open: upstreaming the xfdesktop/Caja patches, KDE plugin testing in a
+Wayland VM, and multi-monitor configurations. xfdesktop/Caja reuse the common
+`X11WindowDesktop` adapter (ordering, input hole, hiding icons); in KDE Plasma
+icons are owned by plasmashell, so the themes' hide-icons button is inactive.
