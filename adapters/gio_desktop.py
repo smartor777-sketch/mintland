@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+# adapters/gio_desktop.py — общий провайдер иконок для Nemo и Caja.
+#
+# Оба файловых менеджера хранят позиции иконок в gvfs-метаданных
+# (metadata::<prefix>-icon-position) и в конфиге desktop-metadata;
+# различаются префиксом и путём к конфигу.
+
+import configparser
+import os
+import re
+import subprocess
+from pathlib import Path
+
+
+def xdg_desktop_dir(env=None):
+    """Каталог рабочего стола из XDG_DESKTOP_DIR (с разумными fallback)."""
+    env = os.environ if env is None else env
+    home = Path(env.get("HOME") or str(Path.home()))
+    cfg_home = Path(env.get("XDG_CONFIG_HOME") or (home / ".config"))
+    cfg = cfg_home / "user-dirs.dirs"
+    try:
+        for line in cfg.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = line.strip()
+            if not line.startswith("XDG_DESKTOP_DIR="):
+                continue
+            raw = line.split("=", 1)[1].strip().strip('"')
+            raw = raw.replace("$HOME", str(home)).replace("${HOME}", str(home))
+            if raw:
+                return Path(raw)
+    except OSError:
+        pass
+    for name in ("Desktop", "Рабочий стол"):
+        candidate = home / name
+        if candidate.is_dir():
+            return candidate
+    return home / "Desktop"
+
+
+def _mounted_volume_names():
+    """Имена томов, которые сейчас реально смонтированы (нижний регистр)."""
+    names = set()
+    try:
+        out = subprocess.run(["gio", "mount", "-l"], capture_output=True,
+                             text=True, timeout=10).stdout
+    except Exception:
+        out = ""
+    for line in out.splitlines():
+        if line.startswith("Mount(") or line.strip().startswith("Volume("):
+            if ":" in line:
+                tail = line.split(":", 1)[1]
+                if "->" in tail:
+                    names.add(tail.split("->")[0].strip().lower())
+    for base in (Path("/media") / os.environ.get("USER", ""),
+                 Path("/run/media") / os.environ.get("USER", "")):
+        try:
+            for p in base.iterdir():
+                names.add(p.name.lower())
+        except OSError:
+            pass
+    return names
+
+
+def volume_is_present(section, mounted):
+    """Есть ли том из раздела [Том …] среди смонтированных."""
+    low = section.lower()
+    if "volume" not in low:
+        return True
+    display = section.split(".volume")[0].strip("[]")
+    tokens = re.sub(r"^(?:том|volume)\s+", "", display, flags=re.I).strip().lower()
+    if not tokens:
+        return False
+    for name in mounted:
+        if tokens in name or name in tokens:
+            return True
+    return False
+
+
+def gio_positions(paths, attr="metadata::nemo-icon-position"):
+    """{path: (x, y)} из gio info; файлы без позиции отсутствуют."""
+    if not paths:
+        return {}
+    cmd = ["gio", "info", "-a", attr] + [str(p) for p in paths]
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=10).stdout
+    except Exception:
+        return {}
+    result = {}
+    cur = None
+    attr_re = re.escape(attr) + r":\s*(\d+)\s*,\s*(\d+)"
+    for line in out.splitlines():
+        m_pos = re.search(attr_re, line)
+        if m_pos and cur is not None:
+            result[cur] = (int(m_pos.group(1)), int(m_pos.group(2)))
+            cur = None
+            continue
+        m_uri = re.match(r"^(?:uri|URI):\s*file://(.+)$", line)
+        if m_uri:
+            from urllib.parse import unquote
+            cur = Path("/" + unquote(m_uri.group(1)))
+    return result
+
+
+def grid_size_from_metadata(meta_path, default=(82, 75)):
+    try:
+        text = Path(meta_path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return default
+    m = re.search(r"desktop-grid-adjust=(\d+);(\d+)", text)
+    if not m:
+        return default
+    return int(m.group(1)), int(m.group(2))
+
+
+def virtual_icons_from_metadata(meta_path, prefix="nemo", mounted=None):
+    """[{name, x, y}] виртуальных иконок (Корзина, Компьютер, тома)."""
+    result = []
+    cp = configparser.ConfigParser(interpolation=None, strict=False)
+    try:
+        cp.read(str(meta_path), encoding="utf-8")
+    except Exception:
+        return result
+    if mounted is None:
+        mounted = _mounted_volume_names()
+    pos_key = "%s-icon-position" % prefix
+    for section in cp.sections():
+        if section.startswith("desktop-"):
+            continue
+        pos = cp.get(section, pos_key, fallback=None)
+        if not pos:
+            continue
+        if not volume_is_present(section, mounted):
+            continue
+        m = re.match(r"\s*(\d+)\s*,\s*(\d+)", pos)
+        if not m:
+            continue
+        name = section.split(".volume")[0].strip("[]")
+        result.append({"name": name,
+                       "x": int(m.group(1)), "y": int(m.group(2))})
+    return result
+
+
+class GioDesktopIcons:
+    """Провайдер иконок Nemo/Caja: gio-позиции + виртуальные иконки."""
+
+    def __init__(self, id="nemo", prefix="nemo", metadata_path=None,
+                 desktop_dir_path=None, default_grid=(82, 75), env=None):
+        self.id = id
+        self.prefix = prefix
+        self.env = env
+        self.metadata_path = Path(
+            metadata_path or
+            (Path(os.environ.get("XDG_CONFIG_HOME") or
+                  (Path.home() / ".config")) / prefix / "desktop-metadata"))
+        self.desktop_dir = Path(
+            desktop_dir_path or xdg_desktop_dir(env))
+        self.default_grid = default_grid
+
+    def _grid_size(self):
+        return grid_size_from_metadata(self.metadata_path, self.default_grid)
+
+    def collect(self):
+        grid_w, grid_h = self._grid_size()
+        rects = []
+        files = []
+        try:
+            if self.desktop_dir.is_dir():
+                files = [p for p in self.desktop_dir.iterdir()
+                         if not p.name.startswith(".")]
+        except OSError:
+            files = []
+        attr = "metadata::%s-icon-position" % self.prefix
+        positions = gio_positions(files, attr=attr)
+        for _path, (x, y) in sorted(positions.items()):
+            rects.append([x, y, x + grid_w, y + grid_h])
+        for v in virtual_icons_from_metadata(
+                self.metadata_path, prefix=self.prefix):
+            x, y = v["x"], v["y"]
+            rects.append([x, y, x + grid_w, y + grid_h])
+        return rects

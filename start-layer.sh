@@ -48,25 +48,60 @@ case "$SESSION_TYPE" in
     wayland) BACKEND=wayland ;;
     *) notify_err "Нужна X11- или Wayland-сессия (сейчас: ${SESSION_TYPE:-?})." ;;
 esac
-case "${XDG_CURRENT_DESKTOP:-}" in
-    *Cinnamon*) ;;
-    *) notify_err "Mintland рассчитан на Cinnamon (сейчас: ${XDG_CURRENT_DESKTOP:-?})." ;;
-esac
-command -v nemo-desktop >/dev/null 2>&1 || \
-    notify_err "Не найден nemo-desktop. Установите Nemo: Mintland использует его иконки."
-if [ "$BACKEND" = x11 ]; then
-    [ -x "$DIR/bin/deskwall" ] || notify_err "bin/deskwall не собран (см. deskwall.c)"
-else
-    # На Wayland GTK должен выбрать нативный Wayland-бэкенд, даже если
-    # в окружении присутствует DISPLAY от XWayland.
-    export GDK_BACKEND=wayland
+if [ "$BACKEND" = wayland ]; then
+    case "${XDG_CURRENT_DESKTOP:-}" in
+        *Cinnamon*) ;;
+        *) notify_err "Wayland-бэкенд Mintland пока поддерживает только Cinnamon (сейчас: ${XDG_CURRENT_DESKTOP:-?})." ;;
+    esac
 fi
+
+# Адаптер рабочего стола (nemo/caja/xfce/pcmanfm-qt/none). На Wayland пока
+# только Cinnamon/Nemo; на X11 определяется по процессам/окружению.
+detect_desktop() {
+    if [ "$BACKEND" = wayland ]; then
+        echo nemo
+        return
+    fi
+    if [ -f "$DIR/adapters/selection.py" ]; then
+        python3 "$DIR/adapters/selection.py" "$BACKEND" 2>/dev/null || true
+    fi
+}
+DESKTOP="$(detect_desktop)"
+[ -n "$DESKTOP" ] || DESKTOP=none
+export MINTLAND_DESKTOP="$DESKTOP"
+
+if [ "$BACKEND" = x11 ]; then
+    case "$DESKTOP" in
+        nemo|xfce|caja) ;;
+        *)
+            notify_err "Mintland на X11 работает через Nemo или патченные xfdesktop/Caja (сейчас: $DESKTOP). Для XFCE/MATE установите нативный патч из native/ или запустите nemo-desktop."
+            ;;
+    esac
+fi
+if [ "$BACKEND" = x11 ] && { [ "$DESKTOP" = xfce ] || [ "$DESKTOP" = caja ]; }; then
+    if ! python3 - "$DIR" <<'PY' 2>/dev/null
+import sys
+sys.path.insert(0, sys.argv[1])
+from adapters.x11lib import root_property_present, DESKTOP_CAPABILITY_PROPERTY
+sys.exit(0 if root_property_present(DESKTOP_CAPABILITY_PROPERTY) else 1)
+PY
+    then
+        notify_err "Установлен непропатченный $DESKTOP: для прозрачного фона нужен патч из native/ (или запустите nemo-desktop)."
+    fi
+fi
+if [ "$DESKTOP" = nemo ]; then
+    command -v nemo-desktop >/dev/null 2>&1 || \
+        notify_err "Не найден nemo-desktop. Установите Nemo: Mintland использует его иконки."
+fi
+# GDK должен использовать тот же бэкенд, что и платформенный слой
+# (в сессии может присутствовать DISPLAY от XWayland).
+export GDK_BACKEND="$BACKEND"
 [ -f "$DIR/themehost.py" ] || notify_err "themehost.py не найден"
 HTML="${DESKLAND_HTML:-$DATA/prototype/flat.html}"
 [ -f "$HTML" ] || notify_err "Тема не найдена: $HTML"
 rm -f "$RUN/ready"
 
-# хост: окно типа DESKTOP + keep_below, WebKit рисует сцену под иконками.
+# хост: X11 — окно типа DESKTOP, Wayland — layer-shell; WebKit рисует сцену.
 # Используется аппаратное ускорение (WebGL2 через Mesa); софтверный рендер
 # оставлен как аварийный вариант через переменные окружения WebKit.
 #
@@ -82,6 +117,6 @@ fi
 
 setsid $NICE python3 "$DIR/themehost.py" \
     --html "$HTML" --control "$RUN/control.json" --marker mintland-wall \
-    --backend "$BACKEND" &
+    --backend "$BACKEND" --desktop "$DESKTOP" &
 disown 2>/dev/null || true
 exit 0

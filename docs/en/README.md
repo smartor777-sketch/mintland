@@ -10,6 +10,7 @@ project is readable outside Russian-speaking environments.
 |---|---|
 | [THEMES.md](THEMES.md) | Theme contract, how a page talks to the host, how to add a theme, variants |
 | [IMPROVEMENTS.md](IMPROVEMENTS.md) | Concrete improvements with measurements, decisions and order of work |
+| [UNIVERSAL.md](UNIVERSAL.md) | Plan for X11/Wayland universality: X11 adapters → local checks → VMs → release → Wayland variants |
 | [WAYLAND.md](WAYLAND.md) | Plan for porting from X11 to Wayland: layer-shell, risks, tests |
 | [WOLOLAND.md](WOLOLAND.md) | Analysis of a similar project: what to adopt and what does not transfer |
 | [PAPER.md](PAPER.md) | The planned object-theme engine ("a map on paper"): art, sprites, baking |

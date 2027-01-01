@@ -1,0 +1,17 @@
+{
+    "KPackageStructure": "Plasma/Wallpaper",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Email": "smartor777@gmail.com",
+                "Name": "Alex"
+            }
+        ],
+        "Description": "Animated Mintland scene behind Plasma desktop icons",
+        "Id": "org.mintland.wallpaper",
+        "License": "MIT",
+        "Name": "Mintland",
+        "Version": "0.1.0"
+    },
+    "X-KDE-ParentApp": "org.kde.plasmashell"
+}

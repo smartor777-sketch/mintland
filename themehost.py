@@ -5,15 +5,15 @@
 # параметры читаются из control.json (run/ в репозитории, ~/.cache/mintland/
 # в установленном пакете), который пишет switcher.py.
 #
+# Платформенный слой вынесен в adapters/: X11 (EWMH, Nemo/Caja/XFCE/LXQt) и
+# Wayland (Cinnamon/Nemo), выбор адаптера — adapters/__init__.py.
 # X11: окно типа DESKTOP; nemo-desktop стартует ДО слоя и рисует иконки поверх.
 # Wayland: gtk-layer-shell (libgtk-layer-shell через ctypes), слой BOTTOM;
 # nemo-desktop перезапускается ПОСЛЕ поднятия слоя, чтобы его поверхность
-# оказалась выше сцены (см. _setup_wayland_layer и docs/WAYLAND.md).
+# оказалась выше сцены (см. adapters/wayland.py и docs/WAYLAND.md).
 
 import argparse
 import atexit
-import ctypes
-import ctypes.util
 import json
 import os
 import signal
@@ -29,7 +29,7 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("WebKit2", "4.1")
 from gi.repository import Gtk, Gdk, GLib, WebKit2
 
-import iconsource
+from adapters import detect_backend, make_platform
 
 HERE = Path(__file__).resolve().parent
 MARKER = "mintland-wall"
@@ -85,106 +85,6 @@ def _term(signum, frame):
 def cairo_empty_region():
     import cairo
     return cairo.Region()
-
-
-def detect_backend(requested="auto"):
-    """Определить платформенный бэкенд: x11 или wayland.
-
-    Смотрим на реальный GDK display, а не только на переменные окружения:
-    под Wayland GTK может выбрать X11 (XWayland), если Wayland недоступен.
-    """
-    if requested in ("x11", "wayland"):
-        return requested
-    display = Gdk.Display.get_default()
-    kind = type(display).__name__ if display is not None else ""
-    if "Wayland" in kind:
-        return "wayland"
-    if not kind and os.environ.get("XDG_SESSION_TYPE") == "wayland":
-        return "wayland"
-    return "x11"
-
-
-def _int_prop(text, key):
-    """Число из строки вывода xwininfo вида '  Absolute upper-left X:  0'."""
-    for line in text.splitlines():
-        if line.strip().startswith(key):
-            parts = line.split(":", 1)
-            if len(parts) == 2:
-                try:
-                    return int(parts[1].strip())
-                except ValueError:
-                    return None
-    return None
-
-
-class _XRectangle(ctypes.Structure):
-    _fields_ = [("x", ctypes.c_short), ("y", ctypes.c_short),
-                ("width", ctypes.c_ushort), ("height", ctypes.c_ushort)]
-
-
-def _xlibs():
-    """Прототипы Xlib/Xext для input shape (цифры как в X.h / shape.h)."""
-    x11 = ctypes.CDLL(ctypes.util.find_library("X11"))
-    xext = ctypes.CDLL(ctypes.util.find_library("Xext"))
-    x11.XOpenDisplay.restype = ctypes.c_void_p
-    x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
-    x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
-    x11.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
-    x11.XDefaultRootWindow.restype = ctypes.c_ulong
-    x11.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
-    x11.XUnmapWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
-    x11.XMapWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
-    x11.XTranslateCoordinates.argtypes = [
-        ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong,
-        ctypes.c_int, ctypes.c_int,
-        ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int),
-        ctypes.POINTER(ctypes.c_ulong)]
-    x11.XTranslateCoordinates.restype = ctypes.c_int
-    x11.XGetGeometry.argtypes = [
-        ctypes.c_void_p, ctypes.c_ulong,
-        ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_int),
-        ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_uint),
-        ctypes.POINTER(ctypes.c_uint), ctypes.POINTER(ctypes.c_uint),
-        ctypes.POINTER(ctypes.c_uint)]
-    x11.XGetGeometry.restype = ctypes.c_int
-    xext.XShapeCombineRectangles.argtypes = [
-        ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int,
-        ctypes.c_int, ctypes.c_int,
-        ctypes.POINTER(_XRectangle), ctypes.c_int,
-        ctypes.c_int, ctypes.c_int]
-    xext.XShapeCombineRectangles.restype = None
-    return x11, xext
-
-
-def _shape_rects(x11, xext, disp, xid, rects):
-    """Заменить Input-область окна списком прямоугольников (x, y, w, h)."""
-    arr = (_XRectangle * max(1, len(rects)))(
-        *[_XRectangle(int(x), int(y), int(w), int(h)) for x, y, w, h in rects])
-    # ShapeInput = 2, ShapeSet = 0, Unsorted = 0 (X11/extensions/shape.h).
-    xext.XShapeCombineRectangles(disp, xid, 2, 0, 0,
-                                 arr if rects else None, len(rects), 0, 0)
-    x11.XSync(disp, 0)
-
-
-def _complement_rects(w, h, hole):
-    """Прямоугольники окна w×h без «дырки» hole = (l, t, r, b)."""
-    x1 = max(0, min(w, int(hole[0])))
-    y1 = max(0, min(h, int(hole[1])))
-    x2 = max(0, min(w, int(hole[2])))
-    y2 = max(0, min(h, int(hole[3])))
-    if x1 >= x2 or y1 >= y2:
-        return [(0, 0, w, h)]
-    rects = []
-    if y1 > 0:
-        rects.append((0, 0, w, y1))
-    if y2 < h:
-        rects.append((0, y2, w, h - y2))
-    if x1 > 0:
-        rects.append((0, y1, x1, y2 - y1))
-    if x2 < w:
-        rects.append((x2, y1, w - x2, y2 - y1))
-    return rects
-
 
 
 class StatsCollector:
@@ -363,12 +263,14 @@ class ThemeHost:
     ICONS_DEBOUNCE_MS = 120
 
     def __init__(self, html_path: Path, control_path: Path = None,
-                 backend: str = "auto"):
+                 backend: str = "auto", desktop: str = "auto"):
         self.html_path = html_path
         self.control_path = control_path or (RUNTIME / "control.json")
         self._requested_backend = backend
+        self._requested_desktop = desktop
         self.backend = None
-        self._layer_shell = None
+        self.platform = None
+        self.desktop_id = "none"
         self._ready_written = False
         self.theme_id = None
         self.params = {}
@@ -390,7 +292,6 @@ class ThemeHost:
         self.button_rect = None
         self.icons_hidden = False
         self._icon_rects = []
-        self._nemo_xid_cache = None
         self._cleaned = False
         # Язык подписей темы: из control.json (его пишет switcher.py),
         # иначе — сохранённый выбор в ~/.config/mintland/lang или системная
@@ -440,35 +341,14 @@ class ThemeHost:
 
     def build_window(self):
         self.backend = detect_backend(self._requested_backend)
-        self._log("backend=%s" % self.backend)
+        self.platform = make_platform(self.backend, self._requested_desktop)
+        self.desktop_id = self.platform.desktop_id
+        self._log(self.platform.log_summary())
         self.win = Gtk.Window(title=MARKER)
         self.win.set_decorated(False)
         self.win.set_accept_focus(False)
         self.win.set_focus_on_map(False)
-        if self.backend == "wayland":
-            self._setup_wayland_layer()
-        else:
-            # Тип DESKTOP кладёт окно в META_LAYER_BOTTOM — поверх системных
-            # обоев, но под иконками. Другие типы (NORMAL, UTILITY) уходят ниже
-            # обоев, и сцены не видно.
-            #
-            # Побочный эффект: nemo-desktop при СТАРТЕ ищет любое окно с типом
-            # DESKTOP и, найдя, отказывается вести рабочий стол
-            # («Desktop already managed by another application»). Поэтому Nemo
-            # обязан быть запущен и уже владеть рабочим столом ДО нашего слоя.
-            # Это обеспечивают wall-on.sh и wall-off.sh — см. docs/SAFETY.md.
-            self.win.set_type_hint(Gdk.WindowTypeHint.DESKTOP)
-            self.win.set_skip_taskbar_hint(True)
-            self.win.set_skip_pager_hint(True)
-            # ВАЖНО: keep_below НЕ ставим.
-            #
-            # set_keep_below(True) выставляет _NET_WM_STATE_BELOW, а Muffin
-            # раскладывает окна по слоям так (src/meta/common.h):
-            #     META_LAYER_DESKTOP = 0   ← сюда попадает тип DESKTOP (иконки Nemo)
-            #     META_LAYER_BOTTOM  = 1   ← сюда попадает флаг BELOW (наша сцена)
-            # То есть с BELOW сцена оказывается ВЫШЕ иконок и закрывает их.
-            # Без флага окно типа DESKTOP попадает в тот же слой, что и Nemo,
-            # и порядок внутри слоя Muffin выставляет сам — иконки сверху.
+        self.platform.prepare_window(self)
 
         screen = Gdk.Screen.get_default()
         rgba_visual = screen.get_rgba_visual() if screen else None
@@ -498,95 +378,30 @@ class ThemeHost:
         display = Gdk.Display.get_default()
         monitor = display.get_primary_monitor() or display.get_monitor(0)
         geom = monitor.get_geometry() if monitor is not None else None
-        if self.backend == "wayland":
-            # Размер задаёт композитор по якорям; move() на Wayland не работает.
-            # scale — целый коэффициент GDK (на этой машине 2): в нём измеряются
-            # физические пиксели протокола icons/workarea. WebKit devicePixelRatio
-            # на Wayland совпадает с ним.
-            self.scale = max(1, int(monitor.get_scale_factor())) if monitor else 1
-        else:
-            if geom is not None:
-                self.win.set_default_size(geom.width, geom.height)
-                self.win.move(geom.x, geom.y)
-            self.scale = self._detect_scale(geom.width) if geom else 1
+        self.platform.configure_geometry(self, monitor, geom)
 
         self.win.connect("map-event", self._on_map_event)
         self.win.show_all()
 
         gdkwin = self.win.get_window()
-        if self.backend == "x11" and gdkwin is not None:
-            try:
-                gdkwin.lower()
-            except Exception:
-                pass
+        self.platform.after_show_pre_events(self, gdkwin)
 
         while Gtk.events_pending():
             Gtk.main_iteration()
 
-        if gdkwin is not None:
-            try:
-                gdkwin.input_shape_combine_region(cairo_empty_region(), 0, 0)
-            except Exception as e:
-                self._log("layer-shape: %s" % e)
-            if self.backend == "x11":
-                try:
-                    self.xid = gdkwin.get_xid()
-                    self._log("xid=0x%x" % self.xid)
-                except Exception as e:
-                    self._log("xid err: %s" % e)
-                    self.xid = None
+        self.platform.after_show_post_events(self, gdkwin)
 
-        # Порядок слоёв X11 исправляется не здесь, а в on_page_message (по
-        # сообщению 'ready'): к этому моменту Nemo уже владеет рабочим
-        # столом, а наша сцена готова к показу. Если сделать это раньше,
-        # Muffin ещё ничего не разложил и пересчёт ничего не даст.
+        # Порядок слоёв и «дырка» под кнопку применяются после ready от
+        # страницы темы (см. on_page_message), когда сцена уже загружена.
 
         # Позиции иконок меняются только при перетаскивании — 2 с достаточно.
-        # Пауза проверяется раз в секунду, без лишних подпроцессов xprop.
+        # Пауза проверяется раз в секунду, в фоновом потоке.
         GLib.timeout_add(2000, self.poll_icons)
         GLib.timeout_add(1000, self.poll_pause)
         GLib.timeout_add(500, self.poll_control)
         GLib.timeout_add(2000, self.poll_stats)
         GLib.timeout_add_seconds(600, self._health)
         GLib.timeout_add_seconds(5, self._check_nemo)
-
-    def _setup_wayland_layer(self):
-        """Настроить окно как wlr-layer-shell поверхность (до show_all).
-
-        Слой BOTTOM, а не BACKGROUND: на Cinnamon 6.8.7 / Muffin 6.8.9
-        фоновый демон (cinnamon-background-daemon) перекрывает любую
-        BACKGROUND-поверхность, и сцену не видно. В BOTTOM сцена видна,
-        но оказывается поверх nemo-desktop (он тоже BOTTOM). Поэтому
-        wall-on.sh после появления слоя перезапускает nemo-desktop — его
-        новая поверхность создаётся позже и ложится выше сцены, иконки
-        остаются видны и кликабельны.
-        """
-        try:
-            import layershell
-        except Exception as e:
-            raise RuntimeError("Wayland: не удалось загрузить layershell.py: %s" % e)
-        try:
-            ls = layershell.LayerShell()
-        except Exception as e:
-            raise RuntimeError("Wayland: %s" % e)
-        if not ls.is_supported():
-            raise RuntimeError(
-                "Wayland: композитор не поддерживает wlr-layer-shell "
-                "(нужен Muffin 6.7.5+ с Cinnamon 6.8+)")
-        display = Gdk.Display.get_default()
-        monitor = display.get_primary_monitor() or display.get_monitor(0)
-        ls.init_for_window(self.win)
-        ls.set_layer(self.win, layershell.LAYER_BOTTOM)
-        ls.set_namespace(self.win, MARKER)
-        ls.set_keyboard_mode(self.win, layershell.KEYBOARD_NONE)
-        ls.set_exclusive_zone(self.win, -1)
-        for edge in (layershell.EDGE_LEFT, layershell.EDGE_RIGHT,
-                     layershell.EDGE_TOP, layershell.EDGE_BOTTOM):
-            ls.set_anchor(self.win, edge, True)
-        if monitor is not None:
-            ls.set_monitor(self.win, monitor)
-        self._layer_shell = ls
-        self._log("layer=bottom namespace=%s" % MARKER)
 
     def _on_map_event(self, *_args):
         """Отметить готовность слоя (run/ready) для wall-on.sh."""
@@ -609,93 +424,6 @@ class ThemeHost:
         except Exception:
             return None
 
-    @staticmethod
-    def _detect_scale(logical_w: int) -> int:
-        try:
-            out = subprocess.run(["xrandr", "--listmonitors"], capture_output=True,
-                                 text=True, timeout=5).stdout
-            for line in out.splitlines()[1:]:
-                if "*" not in line:
-                    continue
-                for tok in line.split():
-                    if tok[0:1].isdigit() and "x" in tok:
-                        phys_w = int(tok.split("x")[0].split("/")[0])
-                        if logical_w > 0:
-                            return max(1, round(phys_w / logical_w))
-        except Exception:
-            pass
-        return 1
-
-    def _restack_layer(self):
-        """Поставить окно nemo-desktop выше нашей сцены.
-
-        Почему не через XRaiseWindow / deskwall -u: XQueryTree и EWMH-стек
-        показывают правильный порядок, но Muffin держит собственный стек
-        окон (MetaStack) и внутри META_LAYER_DESKTOP раскладывает их
-        по-своему. Оба окна — DESKTOP-типа, и наш слой может оказаться выше.
-
-        Что реально работает (проверено замерами, 4 из 4 попыток):
-        короткий unmap/map окна Nemo. Muffin считает это новым появлением
-        окна и кладёт его выше нашего слоя. Сцена и иконки видны
-        одновременно.
-
-        Делается через libX11: из GTK чужое окно не remap-нуть.
-        На Wayland не нужно: порядок задаёт композитор, а Nemo
-        перезапускается после появления слоя в wall-on.sh.
-        """
-        if self.backend == "wayland":
-            return False
-        self._remap_nemo()
-        return False
-
-    def _find_nemo_window(self, refresh=False):
-        """XID окна рабочего стола Nemo (по WM_CLASS, а не по заголовку)."""
-        if self.backend == "wayland":
-            return None
-        if not refresh and self._nemo_xid_cache:
-            return self._nemo_xid_cache
-        try:
-            out = subprocess.run(
-                ["wmctrl", "-lx"], capture_output=True, text=True, timeout=3).stdout
-            for line in out.splitlines():
-                parts = line.split(None, 4)
-                if len(parts) >= 3 and parts[2] == "nemo-desktop.Nemo-desktop":
-                    self._nemo_xid_cache = int(parts[0], 16)
-                    return self._nemo_xid_cache
-        except Exception:
-            pass
-        self._nemo_xid_cache = None
-        return None
-
-    def _remap_nemo(self):
-        """Коротко скрыть и показать окно рабочего стола Nemo.
-
-        Делается через libX11 (ctypes), без внешних утилит: xdotool в
-        системе может быть не установлен, а libX11 есть всегда — на нём
-        работает сам GTK.
-        """
-        if self.backend == "wayland":
-            return False
-        try:
-            xid = self._find_nemo_window(refresh=True)
-            if not xid:
-                return False
-            x11, _xext = _xlibs()
-            display = x11.XOpenDisplay(None)
-            if not display:
-                return False
-            try:
-                x11.XUnmapWindow(display, xid)
-                x11.XSync(display, 0)
-                time.sleep(0.35)
-                x11.XMapWindow(display, xid)
-                x11.XSync(display, 0)
-            finally:
-                x11.XCloseDisplay(display)
-            return True
-        except Exception:
-            return False
-
     # --- Кнопка «показать/скрыть иконки» ---------------------------------
     #
     # Сцена лежит под окном nemo-desktop, а её Input-область пуста — клики
@@ -709,7 +437,8 @@ class ThemeHost:
     # иконок сохраняются; следующий map возвращает его выше слоя.
 
     def _set_layer_input(self):
-        """Input-область слоя: только прямоугольник кнопки (или пусто).
+        """Input-область слоя: прямоугольники, которые разрешил платформенный
+        адаптер (для Nemo/Caja — только кнопка темы; для Wayland/обоев — пусто).
 
         Делается через GDK, а не «сырым» XShape: GTK держит собственную
         копию input-региона и при перерисовках/смене состояния может
@@ -724,83 +453,26 @@ class ThemeHost:
             return
         try:
             import cairo
-            if self.backend == "wayland":
-                # На Wayland сцена лежит под nemo-desktop: его поверхность
-                # выше и забирает клики. «Дырку» в чужом окне (Nemo) сделать
-                # нельзя, поэтому Input-область сцены всегда пустая.
-                reg = cairo.Region()
-            else:
-                rects = []
-                if self.button_rect:
-                    l, t, r, b = self.button_rect
+            rects = self.platform.layer_input_rects(self) if self.platform else []
+            reg = cairo.Region()
+            if rects:
+                sf = gdkwin.get_scale_factor() or 1
+                for l, t, r, b in rects:
                     if r > l and b > t:
-                        rects = [(l, t, r, b)]
-                if rects:
-                    l, t, r, b = rects[0]
-                    sf = gdkwin.get_scale_factor() or 1
-                    reg = cairo.Region(cairo.RectangleInt(
-                        round(l / sf), round(t / sf),
-                        max(1, round((r - l) / sf)), max(1, round((b - t) / sf))))
-                else:
-                    reg = cairo.Region()
+                        reg.union(cairo.RectangleInt(
+                            round(l / sf), round(t / sf),
+                            max(1, round((r - l) / sf)),
+                            max(1, round((b - t) / sf))))
             gdkwin.input_shape_combine_region(reg, 0, 0)
         except Exception as e:
             self._log("layer-shape: %s" % e)
 
-    def _apply_nemo_input(self):
-        """Input-область Nemo: всё окно, кроме «дырки» под кнопкой."""
-        if self.backend == "wayland":
-            return
-        xid = self._find_nemo_window()
-        if not xid:
-            return
-        try:
-            x11, xext = _xlibs()
-            display = x11.XOpenDisplay(None)
-            if not display:
-                return
-            try:
-                root = x11.XDefaultRootWindow(display)
-                rret = ctypes.c_ulong()
-                gx, gy = ctypes.c_int(), ctypes.c_int()
-                gw, gh = ctypes.c_uint(), ctypes.c_uint()
-                bw, depth = ctypes.c_uint(), ctypes.c_uint()
-                if not x11.XGetGeometry(display, xid, ctypes.byref(rret),
-                                        ctypes.byref(gx), ctypes.byref(gy),
-                                        ctypes.byref(gw), ctypes.byref(gh),
-                                        ctypes.byref(bw), ctypes.byref(depth)):
-                    return
-                w, h = int(gw.value), int(gh.value)
-                if w <= 0 or h <= 0:
-                    return
-                if self.button_rect and self.xid:
-                    l, t, r, b = self.button_rect
-                    lx, ly = ctypes.c_int(), ctypes.c_int()
-                    child = ctypes.c_ulong()
-                    x11.XTranslateCoordinates(display, self.xid, root, 0, 0,
-                                              ctypes.byref(lx), ctypes.byref(ly),
-                                              ctypes.byref(child))
-                    nx, ny = ctypes.c_int(), ctypes.c_int()
-                    x11.XTranslateCoordinates(display, root, xid,
-                                              lx.value + int(l), ly.value + int(t),
-                                              ctypes.byref(nx), ctypes.byref(ny),
-                                              ctypes.byref(child))
-                    hole = (nx.value, ny.value,
-                            nx.value + (int(r) - int(l)),
-                            ny.value + (int(b) - int(t)))
-                    rects = _complement_rects(w, h, hole)
-                else:
-                    rects = [(0, 0, w, h)]
-                _shape_rects(x11, xext, display, xid, rects)
-            finally:
-                x11.XCloseDisplay(display)
-        except Exception as e:
-            self._log("nemo-shape: %s" % e)
-
     def _apply_button_shapes(self):
         self._set_layer_input()
-        if self.backend != "wayland":
-            self._apply_nemo_input()
+        try:
+            self.platform.apply_desktop_input(self)
+        except Exception as e:
+            self._log("desktop-shape: %s" % e)
 
     def _set_button_rect(self, rect):
         if not (isinstance(rect, (list, tuple)) and len(rect) == 4):
@@ -826,23 +498,11 @@ class ThemeHost:
         self._apply_button_shapes()
 
     def _restore_icons(self):
-        """Вернуть скрытое окно Nemo на место (если оно было скрыто)."""
+        """Вернуть скрытые иконки на место (если адаптер это умеет)."""
         if not self.icons_hidden:
             return
-        if self.backend == "wayland":
-            self.icons_hidden = False
-            return
         try:
-            xid = self._find_nemo_window()
-            if xid:
-                x11, _xext = _xlibs()
-                display = x11.XOpenDisplay(None)
-                if display:
-                    try:
-                        x11.XMapWindow(display, xid)
-                        x11.XSync(display, 0)
-                    finally:
-                        x11.XCloseDisplay(display)
+            self.platform.restore_icons(self)
         except Exception as e:
             self._log("restore-icons: %s" % e)
         self.icons_hidden = False
@@ -855,85 +515,28 @@ class ThemeHost:
         self._apply_button_shapes()
 
     def _toggle_icons(self):
-        if self.backend == "wayland":
-            # Скрыть чужое окно nemo-desktop на Wayland нельзя, а кнопка
-            # сцены находится под ним и кликов не получает.
-            self._log("toggle-icons: на Wayland недоступно")
-            return
         if self.icons_hidden:
             self._restore_icons()
         else:
-            xid = self._find_nemo_window()
-            if not xid:
-                return
+            ok = False
             try:
-                x11, _xext = _xlibs()
-                display = x11.XOpenDisplay(None)
-                if not display:
-                    return
-                try:
-                    x11.XUnmapWindow(display, xid)
-                    x11.XSync(display, 0)
-                finally:
-                    x11.XCloseDisplay(display)
-                self.icons_hidden = True
+                ok = bool(self.platform.hide_icons(self))
             except Exception as e:
                 self._log("toggle-icons: %s" % e)
                 return
+            if not ok:
+                self._log("toggle-icons: недоступно для desktop=%s" % self.desktop_id)
+                return
+            self.icons_hidden = True
         self._log("icons: %s" % ("hidden" if self.icons_hidden else "shown"))
         self._send_icons_state(force=True)
         self._apply_button_shapes()
 
     def _workarea(self):
         """Рабочая область монитора в координатах окна слоя (физ. пиксели)."""
-        mon = self.monitor_rect()
-        if not mon:
+        if self.platform is None:
             return None
-        mx, my, mw, mh = mon
-        l, t, w, h = mx, my, mw, mh
-        if self.backend == "wayland":
-            # Gdk на Wayland отдаёт рабочую область в логических пикселях;
-            # переводим в физические тем же self.scale, что и иконки.
-            m = self._gdk_monitor()
-            if m is not None:
-                wa = m.get_workarea()
-                s = self.scale or 1
-                if wa.width > 0 and wa.height > 0:
-                    l, t, w, h = wa.x * s, wa.y * s, wa.width * s, wa.height * s
-            # На Cinnamon Gdk workarea часто равна всему экрану (панель не
-            # вычитается), а _NET_WORKAREA от Muffin — уже без панели.
-            # Берём её, только если размеры похожи на физические пиксели
-            # монитора (XWayland при другом масштабе может вернуть логические).
-            try:
-                out = subprocess.run(["xprop", "-root", "_NET_WORKAREA"],
-                                     capture_output=True, text=True, timeout=3).stdout
-                if "=" in out:
-                    vals = [int(v.strip()) for v in out.split("=", 1)[1].split(",")
-                            if v.strip()]
-                    if (len(vals) >= 4 and vals[2] > 0 and vals[3] > 0
-                            and vals[2] >= mw * 0.8 and vals[2] <= mw * 1.05
-                            and vals[3] >= mh * 0.5 and vals[3] <= mh * 1.05):
-                        l, t, w, h = vals[0], vals[1], vals[2], vals[3]
-            except Exception:
-                pass
-        else:
-            try:
-                out = subprocess.run(["xprop", "-root", "_NET_WORKAREA"],
-                                     capture_output=True, text=True, timeout=3).stdout
-                if "=" in out:
-                    vals = [int(v.strip()) for v in out.split("=", 1)[1].split(",")
-                            if v.strip()]
-                    if len(vals) >= 4 and vals[2] > 0 and vals[3] > 0:
-                        l, t, w, h = vals[0], vals[1], vals[2], vals[3]
-            except Exception:
-                pass
-        x1 = max(mx, l)
-        y1 = max(my, t)
-        x2 = min(mx + mw, l + w)
-        y2 = min(my + mh, t + h)
-        if x2 <= x1 or y2 <= y1:
-            return [0, 0, mw, mh]
-        return [x1 - mx, y1 - my, x2 - x1, y2 - y1]
+        return self.platform.workarea(self)
 
     def send_workarea(self):
         wa = self._workarea()
@@ -949,6 +552,11 @@ class ThemeHost:
         self._cleaned = True
         try:
             self._reset_icons_ui()
+        except Exception:
+            pass
+        try:
+            if self.platform is not None:
+                self.platform.cleanup()
         except Exception:
             pass
 
@@ -1031,12 +639,14 @@ class ThemeHost:
             # и дорисовывает берег только через морфинг.
             self.send_icons_now()
             self.poll_pause()
-            # После map Muffin может положить наш DESKTOP-слой выше nemo.
-            # Один короткий remap окна Nemo ставит его на место (см.
-            # _restack_layer). Больше одного раза не нужно: каждый remap
-            # заставляет иконки мигнуть, а один — незаметен.
-            self._restack_layer()
-            # После remap возвращаем «дырку» под кнопкой (если она уже есть).
+            # Адаптер рабочего стола сам решает, нужно ли после появления
+            # сцены поправить порядок окон (Nemo/Caja на X11) или ничего
+            # не делать (Wayland, generic X11).
+            try:
+                self.platform.on_ready(self)
+            except Exception as e:
+                self._log("platform-ready: %s" % e)
+            # После возможного remap возвращаем «дырку» под кнопкой.
             self._apply_button_shapes()
             return
         # Необязательные сообщения тем (JSON-строкой): кнопка пиксельной
@@ -1080,11 +690,11 @@ class ThemeHost:
     def poll_icons(self, immediate=False):
         if immediate:
             try:
-                self._apply_icons(iconsource.collect())
+                self._apply_icons(self.platform.collect_icons())
             except Exception:
                 pass
             return True
-        self._run_bg("icons", iconsource.collect)
+        self._run_bg("icons", self.platform.collect_icons)
         return True
 
     def _bg_icons(self, rects):
@@ -1198,142 +808,10 @@ class ThemeHost:
             self.send(json.dumps({"t": "pause", "v": should}, separators=(",", ":")))
 
     def _should_pause(self) -> bool:
-        if self.backend == "wayland":
-            return self._should_pause_wayland()
-        try:
-            out = subprocess.run(["xprop", "-root", "_NET_ACTIVE_WINDOW"],
-                                 capture_output=True, text=True, timeout=3).stdout
-            m = None
-            for tok in out.split():
-                if tok.startswith("0x"):
-                    m = tok
-                    break
-            if not m or m in ("0x0",):
-                return False
-            if self.xid and m.lower() == hex(self.xid).lower():
-                return False
-            # один вызов xprop вместо двух: тип и состояние окна
-            props = subprocess.run(["xprop", "-id", m, "_NET_WM_WINDOW_TYPE", "_NET_WM_STATE"],
-                                   capture_output=True, text=True, timeout=3).stdout.lower()
-            if any(k in props for k in ("desktop", "dock", "notification", "tooltip", "menu")):
-                return False
-            if "_net_wm_state_hidden" in props:
-                return False
-            maximized = ("_net_wm_state_maximized_horz" in props and "_net_wm_state_maximized_vert" in props)
-            fullscreen = "_net_wm_state_fullscreen" in props
-            if maximized or fullscreen:
-                return True
-            # Окно может закрыть рабочий стол и без maximized/fullscreen —
-            # просто растянуто почти на весь экран. Считаем площадь
-            # перекрытия: 92% (как у Wololand) оставляет запас на панель,
-            # док и тени рамки.
-            return self._covers_desktop(m)
-        except Exception:
+        if self.platform is None:
             return False
-
-    @staticmethod
-    def _list_windows_wayland():
-        """Список окон Cinnamon/Muffin: D-Bus, при ошибке — CLI."""
         try:
-            from gi.repository import Gio
-            bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-            res = bus.call_sync(
-                "org.cinnamon.Muffin.Debug",
-                "/org/cinnamon/Muffin/Debug",
-                "org.cinnamon.Muffin.Debug",
-                "ListWindows",
-                None,
-                GLib.VariantType.new("(aa{sv})"),
-                Gio.DBusCallFlags.NONE,
-                1000,
-                None,
-            )
-            windows, = res.unpack()
-            if isinstance(windows, list):
-                return windows
-        except Exception:
-            pass
-        try:
-            out = subprocess.run(["cinnamon-list-windows", "--json"],
-                                 capture_output=True, text=True, timeout=3).stdout
-            data = json.loads(out)
-            if isinstance(data, list):
-                return data
-        except Exception:
-            pass
-        return []
-
-    def _should_pause_wayland(self) -> bool:
-        """Пауза, если активное окно перекрывает рабочий стол (>= 92%).
-
-        На Wayland xprop/xwininfo видят только XWayland-окна, поэтому
-        берём список окон у Cinnamon/Muffin. Типы из MetaWindowType:
-        0 NORMAL, 1 DESKTOP, 2 DOCK, 3 DIALOG, 4 MODAL_DIALOG, 5 TOOLBAR,
-        6 MENU, 7 UTILITY, 8 SPLASHSCREEN, 9 DROPDOWN_MENU, 10 POPUP_MENU,
-        11 TOOLTIP, 12 NOTIFICATION, 13 COMBO, 14 DND, 15 OVERRIDE_REDIRECT.
-        """
-        skip_types = {1, 2, 6, 9, 10, 11, 12, 15}
-        for win in self._list_windows_wayland():
-            if not win.get("focused"):
-                continue
-            if win.get("hidden") or win.get("mapped") is False:
-                return False
-            if win.get("override-redirect"):
-                return False
-            try:
-                wtype = int(win.get("window-type", 0))
-            except (TypeError, ValueError):
-                wtype = 0
-            if wtype in skip_types:
-                return False
-            rect = win.get("frame-rect")
-            if not isinstance(rect, (list, tuple)) or len(rect) < 4:
-                return False
-            return self._covers_desktop_rect(rect)
-        return False
-
-    def _covers_desktop_rect(self, rect) -> bool:
-        """Закрывает ли окно монитор хотя бы на 92% (rect — логические px)."""
-        try:
-            s = self.scale if self.backend == "wayland" else 1
-            gx, gy, gw, gh = [float(v) * s for v in rect[:4]]
-            if gw <= 0 or gh <= 0:
-                return False
-            mon = self.monitor_rect()
-            if mon is None:
-                return False
-            mx, my, mw, mh = mon
-            ox = max(0.0, min(gx + gw, mx + mw) - max(gx, mx))
-            oy = max(0.0, min(gy + gh, my + mh) - max(gy, my))
-            area = float(mw * mh)
-            if area <= 0:
-                return False
-            return (ox * oy) * 100 >= area * 92
-        except Exception:
-            return False
-
-    def _covers_desktop(self, win_id: str) -> bool:
-        """Закрывает ли окно рабочий стол хотя бы на 92%."""
-        try:
-            info = subprocess.run(["xwininfo", "-id", win_id],
-                                  capture_output=True, text=True, timeout=3).stdout
-            gx = _int_prop(info, "Absolute upper-left X")
-            gy = _int_prop(info, "Absolute upper-left Y")
-            gw = _int_prop(info, "Width")
-            gh = _int_prop(info, "Height")
-            if None in (gx, gy, gw, gh) or gw <= 0 or gh <= 0:
-                return False
-            mon = self.monitor_rect()
-            if mon is None:
-                return False
-            mx, my, mw, mh = mon
-            # Перекрытие окна с монитором.
-            ox = max(0, min(gx + gw, mx + mw) - max(gx, mx))
-            oy = max(0, min(gy + gh, my + mh) - max(gy, my))
-            area = float(mw * mh)
-            if area <= 0:
-                return False
-            return (ox * oy) * 100 >= area * 92
+            return bool(self.platform.should_pause(self))
         except Exception:
             return False
 
@@ -1341,62 +819,51 @@ class ThemeHost:
         """Прямоугольник основного монитора в физических пикселях."""
         if self._monitor_rect is not None:
             return self._monitor_rect
-        if self.backend == "wayland":
-            m = self._gdk_monitor()
-            if m is not None:
-                g = m.get_geometry()
-                s = self.scale or 1
-                self._monitor_rect = (g.x * s, g.y * s, g.width * s, g.height * s)
-                return self._monitor_rect
+        if self.platform is None:
             return None
-        try:
-            out = subprocess.run(["xrandr", "--listmonitors"],
-                                 capture_output=True, text=True, timeout=5).stdout
-            for line in out.splitlines()[1:]:
-                if "*" not in line:
-                    continue
-                # Формат: " 0: +*eDP-1 2560/344x1440/193+0+0  eDP-1"
-                for tok in line.split():
-                    # Геометрия в xrandr: "2560/344x1440/193+0+0", где
-                    # 2560 — ширина в пикселях, 1440 — высота, дальше
-                    # миллиметры и смещение.
-                    if tok.count("/") < 2 or tok.count("+") < 2:
-                        continue
-                    parts = tok.split("+")
-                    segs = parts[0].split("/")
-                    try:
-                        w = int(segs[0])
-                        h = int(segs[1].split("x")[1])
-                        ox, oy = int(parts[1]), int(parts[2])
-                    except (IndexError, ValueError):
-                        continue
-                    self._monitor_rect = (ox, oy, w, h)
-                    return self._monitor_rect
-        except Exception:
-            pass
-        return None
+        rect = self.platform.monitor_rect(self)
+        if rect is not None:
+            self._monitor_rect = rect
+        return rect
 
     def _check_nemo(self):
-        """Следить за живостью nemo-desktop.
+        """Следить за живостью процесса иконок выбранного адаптера.
 
         Если он упадёт при работающем слое, сцена останется, а иконок
         не будет — пользователь увидит обои без ярлыков и не поймёт
         причину. Сообщаем один раз.
         """
-        self._run_bg("nemo", self._nemo_alive_now)
+        if self.platform is None:
+            return True
+        proc = self.platform.icon_process()
+        if not proc:
+            return True
+        self._run_bg("nemo", lambda: self._process_alive(proc))
         return True
 
     @staticmethod
-    def _nemo_alive_now():
+    def _process_alive(name):
+        """Есть ли процесс с comm == name (без pgrep, по /proc)."""
         try:
-            return subprocess.run(["pgrep", "-x", "nemo-desktop"],
-                                  capture_output=True, timeout=3).returncode == 0
+            wanted = str(name).lower()
+            for entry in os.listdir("/proc"):
+                if not entry.isdigit():
+                    continue
+                try:
+                    with open("/proc/%s/comm" % entry, encoding="utf-8",
+                              errors="replace") as f:
+                        if f.read().strip().lower() == wanted:
+                            return True
+                except OSError:
+                    pass
+            return False
         except Exception:
             return None
 
     def _bg_nemo(self, alive):
         if alive is None:
             return
+        proc = self.platform.icon_process() if self.platform else "иконки"
         if alive == self._nemo_alive:
             if alive:
                 self._nemo_misses = 0
@@ -1404,7 +871,7 @@ class ThemeHost:
         if alive:
             self._nemo_alive = True
             self._nemo_misses = 0
-            self._log("nemo-desktop снова работает")
+            self._log("%s снова работает" % proc)
             return
         # Не паникуем с первого же опроса: на Wayland wall-on.sh
         # перезапускает Nemo после появления слоя, и он может отсутствовать
@@ -1413,19 +880,20 @@ class ThemeHost:
         if self._nemo_misses < 2:
             return
         self._nemo_alive = False
-        self._log("ВНИМАНИЕ: nemo-desktop пропал — иконки не рисуются")
+        self._log("ВНИМАНИЕ: %s пропал — иконки не рисуются" % proc)
         self._notify_once()
 
     def _notify_once(self):
         if self._nemo_notified:
             return
         self._nemo_notified = True
+        proc = self.platform.icon_process() if self.platform else "nemo-desktop"
         try:
             subprocess.run(
                 ["notify-send", "-a", "Mintland",
                  "Mintland: иконки рабочего стола недоступны",
-                 "Процесс nemo-desktop не запущен. Перезапустите его "
-                 "или выключите и включите слой."],
+                 "Процесс %s не запущен. Перезапустите его "
+                 "или выключите и включите слой." % proc],
                 capture_output=True, timeout=5)
         except Exception:
             pass
@@ -1483,11 +951,14 @@ def main():
     ap.add_argument("--marker", default=MARKER, help="маркер для pgrep (ярлыки)")
     ap.add_argument("--backend", choices=("auto", "x11", "wayland"),
                     default="auto", help="платформенный бэкенд (по умолчанию auto)")
+    ap.add_argument("--desktop",
+                    choices=("auto", "nemo", "caja", "xfce", "pcmanfm-qt", "none"),
+                    default="auto", help="адаптер рабочего стола (по умолчанию auto)")
     args = ap.parse_args()
 
     try:
         _HOST = ThemeHost(Path(args.html), Path(args.control),
-                          backend=args.backend)
+                          backend=args.backend, desktop=args.desktop)
         signal.signal(signal.SIGTERM, _term)
         signal.signal(signal.SIGINT, _term)
         _HOST.build_window()

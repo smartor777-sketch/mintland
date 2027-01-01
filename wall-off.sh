@@ -32,6 +32,28 @@ fi
 BACKEND=x11
 [ "$SESSION_TYPE" = wayland ] && BACKEND=wayland
 
+# Адаптер рабочего стола (для решения, нужно ли перезапускать Nemo).
+detect_desktop() {
+    if [ "$BACKEND" = wayland ]; then
+        echo nemo
+        return
+    fi
+    if [ -f "$DIR/adapters/selection.py" ]; then
+        python3 "$DIR/adapters/selection.py" "$BACKEND" 2>/dev/null || true
+    fi
+}
+DESKTOP="$(detect_desktop)"
+[ -n "$DESKTOP" ] || DESKTOP=none
+
+nemo_window_present() {
+    python3 - "$DIR" <<'PY' 2>/dev/null
+import sys
+sys.path.insert(0, sys.argv[1])
+from adapters.x11lib import window_present_by_class
+sys.exit(0 if window_present_by_class(["nemo-desktop", "Nemo-desktop"]) else 1)
+PY
+}
+
 STOPPED=0
 
 # 1. Основной путь: kill всей группы (start-layer.sh запускается через setsid)
@@ -78,7 +100,8 @@ fi
 #    («Desktop already managed by another application»).
 #    Иконки тогда появятся только после ручного перезапуска nemo.
 DESK_OK=0
-if command -v nemo-desktop >/dev/null 2>&1; then
+NEMO_RESTARTED=0
+if [ "$DESKTOP" = nemo ] && command -v nemo-desktop >/dev/null 2>&1; then
     if [ "$BACKEND" = wayland ]; then
         # На Wayland наш слой не мешает Nemo: он живёт в слое BOTTOM и
         # просто остаётся на месте. Перезапускаем, только если его нет.
@@ -89,25 +112,32 @@ if command -v nemo-desktop >/dev/null 2>&1; then
             for _ in $(seq 1 60); do
                 if pgrep -x nemo-desktop >/dev/null; then
                     DESK_OK=1
+                    NEMO_RESTARTED=1
                     break
                 fi
                 sleep 0.25
             done
         fi
     else
+        # X11 + Nemo: наш DESKTOP-слой заставил Nemo отказаться от роли
+        # рабочего стола — без перезапуска иконки не вернутся.
         pkill -x nemo-desktop 2>/dev/null
         sleep 1
         setsid nohup env -u MINTLAND_RUNTIME -u MINTLAND_DATA nemo-desktop >/dev/null 2>&1 < /dev/null &
+        NEMO_RESTARTED=1
 
         # Ждём окно рабочего стола (до 15 с). Обычно это 1–3 с.
         for _ in $(seq 1 60); do
-            if wmctrl -lx 2>/dev/null | grep -q "nemo-desktop\.Nemo-desktop"; then
+            if nemo_window_present; then
                 DESK_OK=1
                 break
             fi
             sleep 0.25
         done
     fi
+else
+    # Caja/XFCE/панель без интеграции/wallpaper-only: чужие процессы не трогаем.
+    DESK_OK=1
 fi
 
 if [ "$DESK_OK" = 1 ]; then

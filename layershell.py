@@ -63,6 +63,9 @@ class LayerShell:
         self._sym("set_anchor").argtypes = [
             ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
 
+        self._sym("set_margin").argtypes = [
+            ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
+
         self._sym("set_monitor").argtypes = [ctypes.c_void_p, ctypes.c_void_p]
 
     def _sym(self, name):
@@ -100,6 +103,9 @@ class LayerShell:
     def set_anchor(self, window, edge, anchored):
         self._sym("set_anchor")(self._ptr(window), int(edge),
                                 1 if anchored else 0)
+
+    def set_margin(self, window, edge, margin):
+        self._sym("set_margin")(self._ptr(window), int(edge), int(margin))
 
     def set_monitor(self, window, monitor):
         self._sym("set_monitor")(self._ptr(window), self._ptr(monitor))

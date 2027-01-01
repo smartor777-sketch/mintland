@@ -718,6 +718,16 @@ flicker when enabling the layer was removed — [`OCCLUSION.md`](OCCLUSION.md).
 
 14. ⬜ Map engine (§17).
 
+**Stage 9 — universality (fixed on 01.01.2027):**
+
+16. ⬜ **X11 adapters → code correctness checks → test build in VMs.**
+   First extract Cinnamon/Nemo into adapters and add the generic X11/EWMH path;
+   then local tests and verification on Cinnamon X11/Wayland; then VMs with
+   Debian XFCE/MATE/Cinnamon/KDE X11; after that — version bump, README,
+   release and push to the public and private repositories. Only after the
+   release — Wayland variants (KDE Plasma, GNOME, wlroots). Detailed stage plan —
+   [`UNIVERSAL.md`](UNIVERSAL.md).
+
 ### Why §9 comes before §8
 
 In an earlier edition this document put baking (§8) before theme
@@ -1091,5 +1101,6 @@ condition is met.
 - [`WOLOLAND.md`](WOLOLAND.md) — the analysis of the other project, from which the ideas were taken.
 - [`THEMES.md`](THEMES.md) — the theme contract. Items 7, 9 and 11 are reflected: §14 — theme presets, §14 — variants inside the card.
 - [`WAYLAND.md`](WAYLAND.md) — the port plan; items 3, 4 and 10 will have to be rethought on Wayland (there `nice` works, but `xprop` does not).
+- [`UNIVERSAL.md`](UNIVERSAL.md) — universality plan: X11 adapters → local checks → VMs → release → Wayland variants.
 - [`PAPER.md`](PAPER.md) — a technical description of the map engine (§17): isometry, sprites, baking, licences.
 - [`SAFETY.md`](SAFETY.md) — the safety contract; none of the items above violate it.

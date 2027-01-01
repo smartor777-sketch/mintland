@@ -556,16 +556,46 @@ def write_control(state, theme_id, themes, lang=None):
     os.replace(tmp, CONTROL)
 
 
+def _is_themehost_cmdline(raw):
+    for part in raw.split(b"\0"):
+        if part.endswith(b"/themehost.py") or part == b"themehost.py":
+            return True
+    return False
+
+
+def _any_themehost_pid():
+    """Найти themehost.py, даже если он запущен из другого runtime (run/ vs ~/.cache)."""
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return None
+    for entry in entries:
+        if not entry.isdigit():
+            continue
+        try:
+            raw = Path("/proc/%s/cmdline" % entry).read_bytes()
+        except OSError:
+            continue
+        if _is_themehost_cmdline(raw):
+            return int(entry)
+    return None
+
+
 def is_running():
     try:
         pid = int(PIDFILE.read_text(encoding="utf-8").strip())
     except Exception:
-        return False
-    try:
-        cmd = Path("/proc/%d/cmdline" % pid).read_bytes().replace(b"\0", b" ").decode(errors="replace")
-    except Exception:
-        return False
-    return "themehost.py" in cmd
+        pid = None
+    if pid is not None:
+        try:
+            cmd = Path("/proc/%d/cmdline" % pid).read_bytes().replace(b"\0", b" ").decode(errors="replace")
+            if "themehost.py" in cmd:
+                return True
+        except Exception:
+            pass
+    # PID-файл может лежать в другом runtime (например, слой запущен из
+    # репозитория, а переключатель — из установленного пакета, или наоборот).
+    return _any_themehost_pid() is not None
 
 
 class AnimatedThumb(Gtk.DrawingArea):

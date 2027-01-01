@@ -1,0 +1,225 @@
+# Mintland: X11 and Wayland universality — work plan
+
+> **Document:** stages of making Mintland universal for Debian and other Linux distributions.  
+> **Date:** 01.01.2027.  
+> **Status:** stages 1–4 complete (X11 adapters, local checks, VM tests on Debian 13, v0.7.0 release); stage 5 (Wayland variants) not started.  
+> **Related:** continuation of [`WAYLAND.md`](WAYLAND.md) after the v0.6.1 release; the current Cinnamon/X11 and Cinnamon/Wayland path is preserved as one of the adapters.
+
+## 0. Stage order
+
+The order is fixed:
+
+1. **X11 adapters** in code.
+2. **Code correctness checks** locally, without a VM.
+3. **Test build in a VM** with several Debian X11 environments.
+4. **Version bump, README update, release and push** to the public and private repositories.
+5. **Only after that — Wayland variants** (KDE Plasma, GNOME, wlroots, etc.).
+
+Wayland adapters are not mixed into the X11 stage.
+
+## 1. Principles
+
+- **The core does not know about the DE.** `themehost.py` owns WebKit, themes, the `icons/pause/settings` protocol and `control.json`; everything environment-specific lives in adapters.
+- **Detect capabilities, not the WM/DE name.** Probe the display (X11/Wayland), EWMH, `wlr-layer-shell`, D-Bus services, the desktop manager process, and icon position sources.
+- **Three operating levels:**
+  1. `full` — scene under the icons + auto-pause;
+  2. `wallpaper-only` — scene as animated wallpaper without icons/pause;
+  3. `unsupported` — a clear log entry and user-facing message.
+- **No Cinnamon regressions.** The existing Cinnamon/X11 and Cinnamon/Wayland paths become adapters with the same behaviour.
+- **No `gsettings`/`dconf`** — the [`SAFETY.md`](SAFETY.md) contract remains.
+- **Minimal mandatory CLI dependencies.** `xprop`, `xwininfo`, `wmctrl` are replaced by ctypes/Xlib/Gio where possible; CLI tools remain a fallback.
+
+## 2. Stage 1 — X11 adapters
+
+### 2.1. Structure
+
+```text
+themehost.py          — core: WebKit, themes, protocol, control.json
+adapters/
+  __init__.py         — detect_backend / make_platform
+  selection.py        — GTK-free backend/desktop selection (CLI for scripts)
+  base.py             — Platform, DesktopAdapter, covers_desktop_rect
+  x11lib.py           — EWMH/geometry/XShape via ctypes libX11
+  x11.py              — X11Platform
+  wayland.py          — WaylandPlatform (Cinnamon/Nemo)
+  order_nemo.py       — Nemo/Caja: remap, input hole, hide icons
+  order_generic.py    — generic/wallpaper-only X11 desktops
+  icons_nemo.py       — Nemo (former iconsource.py)
+  icons_caja.py       — MATE/Caja
+  icons_xfce.py       — XFCE/xfdesktop
+  icons_pcmanfm.py    — LXQt/pcmanfm-qt
+  icons_none.py       — no icons (wallpaper-only)
+  gio_desktop.py      — shared gio/desktop-metadata parser for Nemo/Caja
+  (Wayland layer-shell remains in layershell.py)
+```
+
+Adapters are selected via `--backend auto|x11|wayland` and `--desktop auto|nemo|caja|xfce|pcmanfm-qt|none` (also `MINTLAND_DESKTOP`); the choice is written to `wall.log`.
+
+### 2.2. X11 surface
+
+- `_NET_WM_WINDOW_TYPE_DESKTOP` window + RGBA visual transparency, without hard coupling to Muffin.
+- Generic stacking: the scene stays below the icon layer; `deskwall` and Nemo remapping remain only in `order_nemo.py`.
+- If a desktop manager draws opaque wallpaper above the scene — use wallpaper-only mode or document the transparency setting for that DE.
+- Verify the generic X11 path works without `deskwall` on XFCE/MATE/KDE X11; `deskwall` must not be required for the generic X11 path.
+
+### 2.3. EWMH adapter
+
+- Active window: `_NET_ACTIVE_WINDOW`.
+- States: `_NET_WM_STATE` (maximized/fullscreen/hidden) and window types.
+- Work area: `_NET_WORKAREA` + Gdk fallback.
+- Auto-pause: the active window covers ≥ 92% of the monitor; skip DESKTOP/DOCK/menus/tooltips/notifications.
+- Works without Cinnamon services and without `cinnamon-list-windows`.
+
+### 2.4. Icon sources
+
+- **Nemo** — the current `iconsource.py`: gio metadata + `desktop-metadata`; also fix `XDG_DESKTOP_DIR` instead of hardcoded `~/Рабочий стол`.
+- **Caja** — the same gio/GVFS approach for MATE; verify metadata attribute names and config.
+- **Xfdesktop** — read positions from XFCE configuration; verify whether transparent xfdesktop background is required.
+- **Pcmanfm-qt** — separate adapter if LXQt is included.
+- **Plasma X11 / GNOME X11** — wallpaper-only is acceptable for the first stage; full integration belongs to the Wayland/plugin stage.
+- **No provider** — `icons_none`: the scene runs as wallpaper and themes receive an empty icon list.
+
+### 2.5. Scripts and dependencies
+
+- `wall-on.sh`, `wall-off.sh`, `start-layer.sh`: drop the mandatory `*Cinnamon*` check; allow any EWMH WM for X11.
+- `nemo-desktop` is not a mandatory dependency for all setups; check it only when the Nemo adapter is selected.
+- `wall-off.sh` restarts Nemo only in the Nemo adapter; otherwise it must not touch other processes.
+- `debian/control`: move `nemo`, `wmctrl`, `x11-utils` to `Recommends`/`Suggests` (or runtime checks); keep GTK/WebKit/Python mandatory.
+- The “show/hide icons” button is available only where the adapter controls the icon window (Nemo/Caja-like); otherwise hidden/disabled.
+
+### 2.6. Stage 1 acceptance criteria
+
+- Cinnamon/X11 and Cinnamon/Wayland work as before.
+- On X11 the right adapter is selected without using the WM name; a clear fallback exists when no adapter matches.
+- No hard dependency on Cinnamon/Nemo/`deskwall`/`wmctrl`.
+- The code builds and passes the local checks from stage 2.
+
+## 3. Stage 2 — code correctness checks (local, no VM)
+
+- `python3 -m py_compile`, `bash -n`, `git diff --check`.
+- Adapter unit tests (stdlib `unittest` or pytest):
+  - backend/desktop selection from capabilities;
+  - icon parsers with fixtures (Nemo, Caja, Xfce);
+  - EWMH coverage/pause calculations on sample data;
+  - workarea and scale handling;
+  - fallback chains.
+- Smoke tests on the current machine:
+  - Cinnamon/X11 — on/off, icons, pause, theme switch;
+  - Cinnamon/Wayland — regression of the current path.
+- Check that `wall.log` has no adapter-selection errors; verify there are no `gsettings`/`dconf` calls.
+
+## 4. Stage 3 — test build in a VM
+
+### 4.1. Preparation
+
+- Install QEMU/KVM and virt-manager/virt-install (KVM is available on the current machine, the tools are not installed yet).
+- Build the `.deb` locally; install that exact package in every VM.
+
+### 4.2. X11 test matrix (Debian)
+
+1. Debian + XFCE (Xfwm4, xfdesktop) — X11.
+2. Debian + MATE (Marco, Caja) — X11.
+3. Debian + Cinnamon (Muffin, Nemo) — X11 regression.
+4. Debian + KDE Plasma (KWin X11, plasmashell) — at least wallpaper-only or full adapter.
+5. Debian + LXQt (Openbox, pcmanfm-qt) — if available.
+
+The Cinnamon Wayland regression (6.8+/Muffin 6.7.5+) is checked separately on the current machine or in a VM.
+
+### 4.3. Checks in each VM
+
+- Scene visible under the icons (or wallpaper-only if intended for that DE).
+- Icons clickable, drag & drop works, panel is not covered.
+- Moving an icon updates the scene.
+- Auto-pause: maximized/fullscreen window → pause; minimize → resume.
+- `workarea` accounts for the panel; scale and icon coordinates match.
+- Live theme switch; `wall-on` → `wall-off` → `wall-on` cycle.
+- No errors in `wall.log`; no foreign processes killed; Nemo/icons not broken.
+- Save screenshots and logs in a test report.
+
+## 5. Stage 4 — release and publication
+
+Only after stages 2–3 pass:
+
+1. Bump the version in `debian/changelog` (the next release after 0.6.1, e.g. 0.7.0), update `debian/control` if needed.
+2. Rewrite/update `README.md` and `README.en.md`: supported DE matrix, operating levels, limitations, release links.
+3. Update `docs/UNIVERSAL.md`, `docs/en/UNIVERSAL.md`, and if needed `docs/WAYLAND.md` / `docs/SAFETY.md`.
+4. Build `.deb` and `.sha256`, verify package contents.
+5. Commit, merge into `main`, tag, push to the **public** (`origin`) and **private** (`private`) repositories.
+6. Publish GitHub Releases with `.deb` and `.sha256` in both repositories; update repository descriptions.
+7. Update the locally installed package and verify the installed version.
+
+## 6. Stage 5 — Wayland variants (only after the X11 release)
+
+Out of scope for the current stage; the direction is fixed so that the work is not mixed:
+
+- **Cinnamon** — the current adapter (`BOTTOM` layer-shell + Nemo restart) is preserved.
+- **Generic wlroots path** (Sway, labwc, river, Wayfire): `wlr-layer-shell` + `wlr-foreign-toplevel-management` for pause; icon source — Nemo/pcmanfm-qt if they work as layer-shell clients.
+- **KDE Plasma Wayland**: Plasma wallpaper plugin (QML/WebEngine) or a dedicated adapter; auto-pause via KWin D-Bus; icons through Plasma rather than reading appletsrc.
+- **GNOME Wayland**: GNOME Shell extension; `wlr-layer-shell` is absent, so without an extension only an explicit fallback/refusal.
+- **Fallback for others**: wallpaper-only without auto-pause; manual pause; scaling and multi-monitor as separate tasks.
+- The Wayland stage needs its own VM matrix: Debian KDE Wayland, GNOME Wayland, Sway/labwc, Cinnamon 6.8+; version bump/README/release follow the same scheme as for X11.
+
+## 7. Stage 3 results — VM tests (01.01.2027)
+
+Test bench: QEMU/KVM, Debian 13.8 (trixie), Xorg, locally built test `.deb`
+(version 0.6.1 with the `feature/universal-x11` changes); screenshots and logs
+are in `/home/alex/vm/mintland/` on the development machine.
+
+| Environment | Result | Finding |
+|---|---|---|
+| Debian 13.8 + Cinnamon 6.4.10 + Nemo (X11) | ✅ full | Scene under icons, icons clickable; `backend=x11 desktop=nemo mode=full`, `xid` present. |
+| Debian 13.8 + XFCE 4.20 + xfdesktop | ❌ full impossible | xfdesktop draws wallpaper and icons in one opaque depth-24 window. The scene above covers icons; below it is hidden. `color-style=transparent`/`image-style=none` do not make the X11 window transparent. |
+| Debian 13.8 + MATE 1.26 + Caja | ❌ full impossible | Same cause: the depth-24 `desktop_window.Caja` window draws background and icons together. |
+| Debian 13.8 + KDE Plasma X11 (plasmashell) | ❌ full impossible | plasmashell draws the Plasma wallpaper and icons in one window. KDE needs a Plasma wallpaper plugin (stage 5). |
+| Debian 13.8 + XFCE 4.20 + **Nemo instead of xfdesktop** | ✅ full | xfdesktop disabled, `nemo-desktop` running; auto-detection chose `nemo`; scene under icons. Auto-pause tested with a fullscreen GTK window: `pause=1` → `pause=0`. |
+| Linux Mint Cinnamon 6.8.7 / Muffin 6.8.9, Wayland (host) | ✅ regression passed | `wall-on.sh` → `ready=wayland`, scene under icons; `wall-off.sh` stops the layer cleanly. |
+
+### Fixes from the VM tests
+
+- Added `python3-gi-cairo` to `debian/control`: without it Debian failed in
+  `gdk_window.input_shape_combine_region` with
+  `could not find foreign type Region`.
+- `adapters/icons_xfce.py`: Xfce 4.20 stores positions in `icons.screen0*.yaml`
+  (not only old `.rc`); YAML parsing added. Empirical grid on Debian 13 /
+  Xfce 4.20: step 108×108, icon rectangle 88×75, origin (16, 40).
+- **X11 architecture decision:** full Mintland on X11 requires Nemo as the icon
+  manager (as in Cinnamon). Native xfdesktop/Caja/plasmashell provide no
+  separate transparent icon layer. Therefore:
+  - `detect_desktop` still recognises those environments (for logs/future
+    adapters), but their adapters are marked `supported = False`;
+  - `wall-on.sh`/`start-layer.sh`/`X11Platform` refuse to start when
+    `backend=x11` and `desktop != nemo`, with a clear message, instead of
+    covering icons with the scene;
+  - the working generic X11 path is any EWMH WM + Nemo (`nemo-desktop`) as the
+    icon manager; the DE's native icon manager must be disabled.
+
+### Remaining for stage 4 and later
+
+- Stage 4: bump the version, rewrite README (including the X11 matrix and the
+  Nemo requirement on X11), build the `.deb`, push to the public and private
+  repositories, publish the release.
+- Stage 5 (Wayland): KDE Plasma (wallpaper plugin), GNOME (extension), wlroots
+  variants; optionally native X11 plugins for XFCE/MATE/KDE instead of Nemo.
+
+## 8. Native XFCE/MATE/KDE plugins — prototypes (01.01.2027)
+
+After the VM tests, a branch of native integrations without Nemo was started
+(see `native/README.md`):
+
+- **XFCE 4.20.1:** `native/xfce/xfdesktop-4.20-transparent-background.patch`
+  makes the xfdesktop window RGBA and transparent while the root property
+  `_MINTLAND_LAYER` is set (written by `themehost.py`). Verified on Debian 13:
+  scene under native xfdesktop icons; wallpaper restored after `wall-off.sh`.
+- **MATE / Caja 1.26.4:** a similar patch
+  `native/mate/caja-1.26-transparent-background.patch`; verified on Debian 13:
+  scene under Caja icons; wallpaper restored after `wall-off.sh`.
+- **KDE Plasma 6.3.6:** native wallpaper plugin
+  `native/kde/org.mintland.wallpaper` (`WallpaperItem` + `QtWebEngine`) loads
+  in plasmashell and renders the scene under Plasma icons. In the VM it was
+  tested with `night.html` (canvas2D); QtWebEngine blocks WebGL themes in QEMU
+  without a GPU.
+
+The XFCE/MATE patches target Debian 13 versions (Mint/Ubuntu need a forward
+port or upstreaming). The KDE plugin still needs theme configuration, Plasma
+icon positions and auto-pause; xfdesktop/Caja reuse the common
+`X11WindowDesktop` adapter (ordering, input hole, hiding icons).

@@ -2,19 +2,20 @@
 
 # Mintland — живые обои для Linux Mint Cinnamon (X11 и Wayland)
 
-**Mintland** рисует анимированную сцену под иконками рабочего стола Nemo. Сцена реагирует на положение иконок, а сами иконки остаются видимыми и кликабельными. Работает в Cinnamon/X11 и Cinnamon/Wayland (Cinnamon 6.8+ / Muffin 6.7.5+), тип сессии определяется автоматически.
+**Mintland** рисует анимированную сцену под иконками рабочего стола. Сцена реагирует на положение иконок, а сами иконки остаются видимыми и кликабельными. В Cinnamon работает сразу: X11 (иконки Nemo) и Wayland (Cinnamon 6.8+ / Muffin 6.7.5+). На X11 также есть нативные интеграции для XFCE (патч xfdesktop), MATE (патч Caja) и KDE Plasma (плагин обоев), а также универсальный путь через Nemo на любом EWMH-WM. Тип сессии и адаптер рабочего стола определяются автоматически.
 
-**Версия:** v0.6.1 · **Пакет:** [`mintland_0.6.1_amd64.deb`](https://github.com/smartor777-sketch/mintland/releases/tag/v0.6.1)
+**Версия:** v0.7.0 · **Пакет:** [`mintland_0.7.0_amd64.deb`](https://github.com/smartor777-sketch/mintland/releases/tag/v0.7.0)
 
 Проект по мотивам [Deskland](https://github.com/BLEZZ0102/Deskland) и [Animated-Pixel-Wallpaper](https://github.com/NetWiis/Animated-Pixel-Wallpaper-).
 
 ## Возможности
 
 - Шесть анимированных тем: **Пляж, Луг, Ночь, Лес, Старая карта, Пиксельная комната**.
-- Сцена лежит **под иконками Nemo**: иконки видны и кликабельны, а тема подсвечивает/обтекает их позиции.
+- Сцена лежит **под иконками рабочего стола**: иконки видны и кликабельны, а тема подсвечивает/обтекает их позиции.
 - **Авто-пауза**, когда активное окно перекрывает рабочий стол (развёрнутое, полноэкранное или занимающее ≥ 92% монитора).
 - **Графический переключатель**: категории тем, GIF-превью, настройки на лету, русский/английский интерфейс, режим System/Light/Dark, single-instance.
-- **Два бэкенда:** X11 (`DESKTOP`-окно + `deskwall`) и Wayland (`wlr-layer-shell` + `nemo-desktop`), автовыбор по GDK display.
+- **Два бэкенда:** X11 (`DESKTOP`-окно, адаптеры рабочих столов) и Wayland (`wlr-layer-shell` + `nemo-desktop`), автовыбор по GDK display.
+- **Нативные интеграции X11:** плагин обоев KDE Plasma (`native/kde`), патчи прозрачного фона для xfdesktop 4.20 (`native/xfce`) и Caja 1.26 (`native/mate`) — сцена работает под штатными иконками XFCE/MATE/KDE без Nemo.
 - **Без `gsettings`/`dconf`**: только собственные файлы в `~/.config/mintland` и `run/`/`~/.cache/mintland`.
 
 ## Как это выглядит
@@ -64,23 +65,25 @@
 
 ## Установка
 
-Готовый пакет — в [Releases v0.6.1](https://github.com/smartor777-sketch/mintland/releases/tag/v0.6.1):
+Готовый пакет — в [Releases v0.7.0](https://github.com/smartor777-sketch/mintland/releases/tag/v0.7.0):
 
 ```bash
-sudo apt install ./mintland_0.6.1_amd64.deb
+sudo apt install ./mintland_0.7.0_amd64.deb
 ```
 
-Пакет ставит код в `/usr/lib/mintland`, темы и превью — в `/usr/share/mintland`, ярлык — в меню приложений. Рабочие файлы (`control.json`, `wall.log`, `wall.pid`, `ready`) — в `~/.cache/mintland/`.
+Пакет ставит код в `/usr/lib/mintland`, темы и превью — в `/usr/share/mintland`, ярлык — в меню приложений; исходники нативных интеграций и патчи — в `/usr/share/doc/mintland/native/`. Рабочие файлы (`control.json`, `wall.log`, `wall.pid`, `ready`) — в `~/.cache/mintland/`.
 
 **Зависимости** (Debian/Ubuntu/Mint):
 
 ```bash
-sudo apt install python3-gi python3-cairo python3-pil gir1.2-gtk-3.0 \
-  gir1.2-webkit2-4.1 libglib2.0-bin libnotify-bin \
-  x11-utils x11-xserver-utils wmctrl webp-pixbuf-loader nemo
+sudo apt install python3-gi python3-gi-cairo python3-cairo python3-pil \
+  gir1.2-gtk-3.0 gir1.2-webkit2-4.1 libglib2.0-bin libnotify-bin \
+  webp-pixbuf-loader
+# для X11-пути через Nemo:
+sudo apt install nemo libgtk-layer-shell0 x11-xserver-utils
 ```
 
-Для Wayland нужен композитор с `wlr-layer-shell` (Cinnamon 6.8+ / Muffin 6.7.5+) и `libgtk-layer-shell0` — в Cinnamon 6.8 она уже установлена вместе с `nemo-desktop`; отдельный пакет `gir1.2-gtklayershell-0.1` не требуется. Для X11-помощника `deskwall` при сборке нужны `gcc libx11-dev libxext-dev`.
+Для Wayland нужен композитор с `wlr-layer-shell` (Cinnamon 6.8+ / Muffin 6.7.5+) и `libgtk-layer-shell0` — в Cinnamon 6.8 она уже установлена вместе с `nemo-desktop`; отдельный пакет `gir1.2-gtklayershell-0.1` не требуется. Для сборки `deskwall` нужны `gcc libx11-dev libxext-dev`. Для X11-пути через Nemo `nemo-desktop` должен быть запущен до слоя; на XFCE/MATE без Nemo нужны патчи из `native/` (см. [`native/README.md`](native/README.md)), для KDE Plasma — `qml6-module-qtwebengine` и плагин `native/kde`.
 
 ## Запуск и управление
 
@@ -92,9 +95,19 @@ sudo apt install python3-gi python3-cairo python3-pil gir1.2-gtk-3.0 \
 
 ### Как устроены бэкенды
 
-**X11:** `themehost.py` создаёт окно типа `DESKTOP`; `nemo-desktop` запускается до слоя и рисует иконки поверх. `deskwall` — вспомогательный X11-бинарник. Активное окно и рабочая область читаются через `xprop`/`xwininfo`.
+**X11:** платформенный слой вынесен в `adapters/` (`X11Platform`, EWMH через ctypes `libX11`, провайдеры иконок Nemo/Caja/XFCE/Pcmanfm-qt, адаптеры порядка окон). `themehost.py` создаёт окно типа `DESKTOP`; `nemo-desktop` (или патченный xfdesktop/Caja) рисует иконки поверх. `xprop`/`xwininfo`/`wmctrl` в X11-пути больше не обязательны. Подробности и матрица тестов — в [`docs/UNIVERSAL.md`](docs/UNIVERSAL.md).
 
-**Wayland:** `themehost.py` создаёт `wlr-layer-shell`-поверхность в слое `BOTTOM` через `layershell.py` (ctypes-обёртка над `libgtk-layer-shell.so.0`). На Cinnamon 6.8 фоновая поверхность в `BACKGROUND` перекрывается фоновым демоном, поэтому после появления сцены (`run/ready`) `wall-on.sh` перезапускает `nemo-desktop` — его новая поверхность ложится выше сцены, и иконки остаются кликабельными. Авто-пауза берёт список окон через D-Bus `org.cinnamon.Muffin.Debug.ListWindows` (fallback — `cinnamon-list-windows --json`). Подробности и ограничения — в [`docs/WAYLAND.md`](docs/WAYLAND.md).
+**Wayland:** `themehost.py` создаёт `wlr-layer-shell`-поверхность в слое `BOTTOM` через `layershell.py` (ctypes-обёртка над `libgtk-layer-shell.so.0`). На Cinnamon 6.8 фоновая поверхность в `BACKGROUND` перекрывается фоновым демоном, поэтому после появления сцены (`run/ready`) `wall-on.sh` перезапускает `nemo-desktop` — его новая поверхность ложится выше сцены, и иконки остаются кликабельными. Кнопка «показать/скрыть иконки» работает через отдельную прозрачную OVERLAY-поверхность по прямоугольнику кнопки и `org.Cinnamon.Eval` (скрытие/показ актора окна Nemo). Авто-пауза берёт список окон через D-Bus `org.cinnamon.Muffin.Debug.ListWindows` (fallback — `cinnamon-list-windows --json`). Подробности и ограничения — в [`docs/WAYLAND.md`](docs/WAYLAND.md).
+
+### Нативные интеграции XFCE/MATE/KDE (без Nemo)
+
+В каталоге [`native/`](native/README.md):
+
+- **KDE Plasma** — плагин обоев `native/kde/org.mintland.wallpaper` (`WallpaperItem` + `QtWebEngine`); ставится в `~/.local/share/plasma/wallpapers/`, включается в настройках обоев Plasma. Проверен на Debian 13 / Plasma 6.3.6 (в VM — на `night.html`).
+- **XFCE** — патч `native/xfce/xfdesktop-4.20-transparent-background.patch`: xfdesktop становится прозрачным, пока активен слой Mintland; проверено на Debian 13 / XFCE 4.20.1.
+- **MATE** — патч `native/mate/caja-1.26-transparent-background.patch`: прозрачный фон окна Caja при активном слое; проверено на Debian 13 / Caja 1.26.4.
+
+Патчи XFCE/MATE собраны под версии Debian 13; для Mint/Ubuntu нужен форвард-порт или upstream. Инструкции по сборке и установке — в [`native/README.md`](native/README.md).
 
 ## Сборка из исходников
 
@@ -131,31 +144,34 @@ sudo apt install ../mintland_*_amd64.deb
 
 ## Ограничения
 
-- Работает в Cinnamon/X11 и Cinnamon/Wayland (Cinnamon 6.8+ / Muffin 6.7.5+); другие окружения рабочего стола не поддерживаются.
+- **Cinnamon/X11 и Cinnamon/Wayland (6.8+ / Muffin 6.7.5+)** работают «из коробки».
+- **На X11 без Nemo:** XFCE/MATE — только с патчами из `native/xfce`/`native/mate` (версии Debian 13; для Mint/Ubuntu может понадобиться порт) либо с Nemo в роли менеджера иконок (штатный xfdesktop/Caja при этом нужно отключить). KDE Plasma — плагин `native/kde` (прототип: пока фиксированная тема, без позиций иконок Plasma и авто-паузы) либо Nemo. На любом EWMH-WM работает путь через Nemo.
 - Только основной монитор.
-- На Wayland: кнопка «показать/скрыть иконки» недоступна (Nemo выше и забирает клики); дробное масштабирование 125%/150% не проверялось; детали — в [`docs/WAYLAND.md`](docs/WAYLAND.md).
-- На X11 `nemo-desktop` должен быть запущен **до** слоя, а после выключения `wall-off.sh` перезапускает `nemo-desktop`. На Wayland `wall-on.sh` перезапускает Nemo после появления сцены, чтобы его поверхность легла выше.
+- На Wayland (Cinnamon) кнопка «показать/скрыть иконки» работает через OVERLAY-поверхность и `org.Cinnamon.Eval` (hover-анимация кнопки не проигрывается); дробное масштабирование 125%/150% не проверялось; детали — в [`docs/WAYLAND.md`](docs/WAYLAND.md).
+- На X11 с Nemo `nemo-desktop` должен быть запущен **до** слоя, а после выключения `wall-off.sh` перезапускает `nemo-desktop`. С патченными xfdesktop/Caja этого не требуется. На Wayland `wall-on.sh` перезапускает Nemo после появления сцены, чтобы его поверхность легла выше.
 - Активная сцена нагружает одно ядро (~65%); на 20-поточной машине это ~3% общего CPU. Для работы от батареи держите окно развёрнутым — сработает авто-пауза (~0.5% одного ядра).
 - `switcher.py` показывает только темы со статусом `ready`; темы `locked` из Deskland (Мальдивы, Город и т. д.) недоступны.
 - Для GIF-превью нужен WebP-загрузчик GdkPixbuf (`webp-pixbuf-loader`).
 
 ## Файлы и документация
 
-- `switcher.py` — окно управления; `themehost.py` — слой и WebKit (X11 и Wayland); `layershell.py` — Wayland layer-shell через ctypes; `iconsource.py` — позиции иконок из `gio` + `desktop-metadata`; `deskwall.c` — X11-помощник.
+- `switcher.py` — окно управления; `themehost.py` — ядро слоя и WebKit (X11 и Wayland); `adapters/` — платформенный слой (X11/EWMH, Wayland, провайдеры иконок, порядок окон); `layershell.py` — Wayland layer-shell через ctypes; `iconsource.py` — совместимая обёртка над `adapters.icons_nemo`; `deskwall.c` — X11-помощник.
+- `native/` — нативные интеграции: плагин KDE Plasma, патчи xfdesktop и Caja, инструкции (`native/README.md`).
 - `prototype/` — темы, ассеты и превью; `tools/` — запись GIF, проверка контракта темы, кадр с сеткой иконок.
 - `wall-on.sh` / `wall-off.sh` / `start-layer.sh` — запуск и остановка слоя.
-- `docs/`: [`THEMES.md`](docs/THEMES.md) — как добавить тему; [`WAYLAND.md`](docs/WAYLAND.md) — план и итоги Wayland-порта; [`IMPROVEMENTS.md`](docs/IMPROVEMENTS.md) — идеи и замеры; [`SAFETY.md`](docs/SAFETY.md) — контракт безопасности; [`WOLOLAND.md`](docs/WOLOLAND.md) — разбор другого проекта; [`PAPER.md`](docs/PAPER.md) — движок объектных тем; [`OCCLUSION.md`](docs/OCCLUSION.md) — слои Cinnamon/Muffin. Английские переводы — в [`docs/en/`](docs/en/README.md).
+- `docs/`: [`THEMES.md`](docs/THEMES.md) — как добавить тему; [`WAYLAND.md`](docs/WAYLAND.md) — план и итоги Wayland-порта; [`UNIVERSAL.md`](docs/UNIVERSAL.md) — план и результаты универсализации X11/Wayland; [`IMPROVEMENTS.md`](docs/IMPROVEMENTS.md) — идеи и замеры; [`SAFETY.md`](docs/SAFETY.md) — контракт безопасности; [`WOLOLAND.md`](docs/WOLOLAND.md) — разбор другого проекта; [`PAPER.md`](docs/PAPER.md) — движок объектных тем; [`OCCLUSION.md`](docs/OCCLUSION.md) — слои Cinnamon/Muffin. Английские переводы — в [`docs/en/`](docs/en/README.md).
 - [`NOTICE`](NOTICE) — атрибуция Deskland и Animated-Pixel-Wallpaper, список GPL-файлов и trademark-оговорка; [`LICENSE`](LICENSE) — MIT; [`LICENSE.GPL-3.0`](LICENSE.GPL-3.0) — GPL-3.0 для файлов из Deskland.
 
 ## Дорожная карта
 
-**Сделано:** слой под иконками, чтение позиций, темы, авто-пауза, переключатель, «Старая карта», «Пиксельная комната», пакет `.deb`, Wayland-бэкенд (Cinnamon 6.8+, одноэкранный MVP).
+**Сделано:** слой под иконками, чтение позиций, темы, авто-пауза, переключатель, «Старая карта», «Пиксельная комната», пакет `.deb`, Wayland-бэкенд (Cinnamon 6.8+), X11-адаптеры, кнопка иконок на Wayland, нативные интеграции XFCE/MATE/KDE (прототипы).
 
 **Дальше:**
 
+- довести KDE-плагин (настройки темы, позиции иконок Plasma, авто-пауза) и патчи XFCE/MATE до Mint/Ubuntu/upstream;
 - автозапуск и трей;
 - передний кликопрозрачный слой;
-- Wayland: мультимонитор, дробное масштабирование, кнопка «показать/скрыть иконки».
+- Wayland: мультимонитор и дробное масштабирование.
 
 ## Лицензия
 

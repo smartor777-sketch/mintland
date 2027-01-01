@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+# adapters/x11.py — платформенный адаптер X11.
+#
+# Поверхность: обычное окно с _NET_WM_WINDOW_TYPE_DESKTOP (без привязки к
+# Muffin). EWMH-запросы (активное окно, workarea, состояния) идут через
+# adapters/x11lib.py (ctypes libX11), без xprop/xwininfo/wmctrl.
+
+import subprocess
+
+from .base import Platform, covers_desktop_rect
+from . import x11lib
+
+
+class X11Platform(Platform):
+    backend = "x11"
+
+    def prepare_window(self, host):
+        if not getattr(self.desktop, "supported", True):
+            reason = getattr(self.desktop, "unsupported_reason", "") or (
+                "адаптер рабочего стола %s не поддерживается" % self.desktop_id)
+            raise RuntimeError(reason)
+        if self.desktop_id in ("xfce", "caja"):
+            if not x11lib.root_property_present(
+                    x11lib.DESKTOP_CAPABILITY_PROPERTY):
+                raise RuntimeError(
+                    "Для %s нужен патченный менеджер рабочего стола с "
+                    "прозрачным фоном (см. native/xfce или native/mate) "
+                    "либо запустите Nemo в роли менеджера иконок." %
+                    self.desktop_id)
+        # Тип DESKTOP кладёт окно в слой рабочего стола. На X11 это
+        # стандартный EWMH-тип; конкретный WM сам решает порядок внутри слоя.
+        # keep_below НЕ ставим: в Muffin _NET_WM_STATE_BELOW поднимает окно
+        # выше иконок Nemo (см. docs/OCCLUSION.md), а в общем случае
+        # DESKTOP-типа достаточно.
+        import gi
+        gi.require_version("Gdk", "3.0")
+        from gi.repository import Gdk
+        host.win.set_type_hint(Gdk.WindowTypeHint.DESKTOP)
+        host.win.set_skip_taskbar_hint(True)
+        host.win.set_skip_pager_hint(True)
+
+    def configure_geometry(self, host, monitor, geom):
+        if geom is not None:
+            host.win.set_default_size(geom.width, geom.height)
+            host.win.move(geom.x, geom.y)
+        host.scale = self._detect_scale(monitor, geom.width if geom else 0)
+
+    @staticmethod
+    def _detect_scale(monitor, logical_w):
+        try:
+            out = subprocess.run(
+                ["xrandr", "--listmonitors"], capture_output=True,
+                text=True, timeout=5).stdout
+            for line in out.splitlines()[1:]:
+                if "*" not in line:
+                    continue
+                for tok in line.split():
+                    if tok[0:1].isdigit() and "x" in tok:
+                        phys_w = int(tok.split("x")[0].split("/")[0])
+                        if logical_w > 0:
+                            return max(1, round(phys_w / logical_w))
+        except Exception:
+            pass
+        if monitor is not None:
+            try:
+                sf = int(monitor.get_scale_factor())
+                if sf > 1:
+                    return sf
+            except Exception:
+                pass
+        return 1
+
+    def after_show_pre_events(self, host, gdkwin):
+        if gdkwin is not None:
+            try:
+                gdkwin.lower()
+            except Exception:
+                pass
+
+    def after_show_post_events(self, host, gdkwin):
+        if gdkwin is not None:
+            try:
+                host.xid = gdkwin.get_xid()
+                host._log("xid=0x%x" % host.xid)
+            except Exception as e:
+                host._log("xid err: %s" % e)
+                host.xid = None
+        host._set_layer_input()
+        # Патченные xfdesktop/Caja становятся прозрачными, пока свойство
+        # _MINTLAND_LAYER установлено на корневом окне.
+        x11lib.set_layer_property(True)
+
+    def cleanup(self):
+        x11lib.set_layer_property(False)
+
+    def monitor_rect(self, host):
+        """Прямоугольник основного монитора в физических пикселях."""
+        try:
+            out = subprocess.run(
+                ["xrandr", "--listmonitors"], capture_output=True,
+                text=True, timeout=5).stdout
+            for line in out.splitlines()[1:]:
+                if "*" not in line:
+                    continue
+                # Формат: " 0: +*eDP-1 2560/344x1440/193+0+0  eDP-1"
+                for tok in line.split():
+                    if tok.count("/") < 2 or tok.count("+") < 2:
+                        continue
+                    parts = tok.split("+")
+                    segs = parts[0].split("/")
+                    try:
+                        w = int(segs[0])
+                        h = int(segs[1].split("x")[1])
+                        ox, oy = int(parts[1]), int(parts[2])
+                    except (IndexError, ValueError):
+                        continue
+                    return (ox, oy, w, h)
+        except Exception:
+            pass
+        # Fallback: Gdk-монитор (логические пиксели * масштаб).
+        m = host._gdk_monitor()
+        if m is not None:
+            g = m.get_geometry()
+            s = host.scale or 1
+            return (g.x * s, g.y * s, g.width * s, g.height * s)
+        return None
+
+    def workarea(self, host):
+        """Рабочая область монитора в координатах окна (физ. пиксели)."""
+        mon = host.monitor_rect()
+        if not mon:
+            return None
+        mx, my, mw, mh = mon
+        l, t, w, h = mx, my, mw, mh
+        wa = x11lib.get_workarea()
+        if wa is None:
+            # Резерв, если EWMH-свойство недоступно: старый способ через xprop.
+            try:
+                out = subprocess.run(
+                    ["xprop", "-root", "_NET_WORKAREA"],
+                    capture_output=True, text=True, timeout=3).stdout
+                if "=" in out:
+                    vals = [int(v.strip()) for v in
+                            out.split("=", 1)[1].split(",") if v.strip()]
+                    if len(vals) >= 4 and vals[2] > 0 and vals[3] > 0:
+                        wa = (vals[0], vals[1], vals[2], vals[3])
+            except Exception:
+                pass
+        if wa is not None:
+            l, t, w, h = wa
+        x1 = max(mx, l)
+        y1 = max(my, t)
+        x2 = min(mx + mw, l + w)
+        y2 = min(my + mh, t + h)
+        if x2 <= x1 or y2 <= y1:
+            return [0, 0, mw, mh]
+        return [x1 - mx, y1 - my, x2 - x1, y2 - y1]
+
+    def should_pause(self, host):
+        info = x11lib.get_active_window_info()
+        if not info:
+            return False
+        win = info.get("window")
+        if host.xid and win and int(win) == int(host.xid):
+            return False
+        if info.get("ignored") or info.get("hidden"):
+            return False
+        if info.get("maximized") or info.get("fullscreen"):
+            return True
+        return covers_desktop_rect(info.get("rect"), host.monitor_rect())
+
+    def layer_input_rects(self, host):
+        # Кнопка темы имеет смысл только если адаптер умеет вырезать её
+        # из input-региона окна иконок (Nemo/Caja).
+        if self.desktop.supports_toggle_icons and host.button_rect:
+            return [tuple(host.button_rect)]
+        return []
+
+    def on_ready(self, host):
+        self.desktop.restack(host)
+
+    def apply_desktop_input(self, host):
+        if self.desktop.supports_button_hole:
+            self.desktop.apply_input_hole(host)
+
+    def log_summary(self):
+        return "backend=x11 desktop=%s (%s) mode=%s" % (
+            self.desktop_id, self.desktop.label, self.mode)

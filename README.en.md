@@ -2,19 +2,20 @@
 
 # Mintland — live wallpaper for Linux Mint Cinnamon (X11 and Wayland)
 
-**Mintland** draws an animated scene underneath the Nemo desktop icons. The scene reacts to icon positions, while the icons stay visible and clickable. It works on Cinnamon/X11 and Cinnamon/Wayland (Cinnamon 6.8+ / Muffin 6.7.5+); the session backend is detected automatically.
+**Mintland** draws an animated scene underneath the desktop icons. The scene reacts to icon positions, while the icons stay visible and clickable. It works out of the box on Cinnamon: X11 (Nemo icons) and Wayland (Cinnamon 6.8+ / Muffin 6.7.5+). On X11 there are also native integrations for XFCE (xfdesktop patch), MATE (Caja patch) and KDE Plasma (wallpaper plugin), plus a generic Nemo-based path on any EWMH WM. The session backend and desktop adapter are detected automatically.
 
-**Version:** v0.6.1 · **Package:** [`mintland_0.6.1_amd64.deb`](https://github.com/smartor777-sketch/mintland/releases/tag/v0.6.1)
+**Version:** v0.7.0 · **Package:** [`mintland_0.7.0_amd64.deb`](https://github.com/smartor777-sketch/mintland/releases/tag/v0.7.0)
 
 Inspired by [Deskland](https://github.com/BLEZZ0102/Deskland) and [Animated-Pixel-Wallpaper](https://github.com/NetWiis/Animated-Pixel-Wallpaper-).
 
 ## Features
 
 - Six animated themes: **Beach, Meadow, Night, Forest, Old map, Pixel room**.
-- The scene sits **under the Nemo icons**: icons remain visible and clickable, and the theme highlights/wraps around their positions.
+- The scene sits **under the desktop icons**: icons remain visible and clickable, and the theme highlights/wraps around their positions.
 - **Auto-pause** when the active window covers the desktop (maximized, fullscreen or covering ≥ 92% of the monitor).
 - **Graphical switcher**: theme categories, animated GIF previews, live settings, Russian/English UI, System/Light/Dark appearance, single-instance activation.
-- **Two backends:** X11 (`DESKTOP` window + `deskwall`) and Wayland (`wlr-layer-shell` + `nemo-desktop`), selected automatically from the GDK display.
+- **Two backends:** X11 (`DESKTOP` window, desktop adapters) and Wayland (`wlr-layer-shell` + `nemo-desktop`), selected automatically from the GDK display.
+- **Native X11 integrations:** KDE Plasma wallpaper plugin (`native/kde`), transparent-background patches for xfdesktop 4.20 (`native/xfce`) and Caja 1.26 (`native/mate`) — the scene runs under native XFCE/MATE/KDE icons without Nemo.
 - **No `gsettings`/`dconf` calls**: only its own files in `~/.config/mintland` and `run/`/`~/.cache/mintland`.
 
 ## Screenshots
@@ -64,23 +65,25 @@ Weather comes from Open-Meteo (no API key). The scene is recomputed only when th
 
 ## Installation
 
-Ready package: [Releases v0.6.1](https://github.com/smartor777-sketch/mintland/releases/tag/v0.6.1):
+Ready package: [Releases v0.7.0](https://github.com/smartor777-sketch/mintland/releases/tag/v0.7.0):
 
 ```bash
-sudo apt install ./mintland_0.6.1_amd64.deb
+sudo apt install ./mintland_0.7.0_amd64.deb
 ```
 
-The package installs code into `/usr/lib/mintland`, themes and previews into `/usr/share/mintland`, and the menu entry. Runtime files (`control.json`, `wall.log`, `wall.pid`, `ready`) live in `~/.cache/mintland/`.
+The package installs code into `/usr/lib/mintland`, themes and previews into `/usr/share/mintland`, the menu entry, and native integration sources/patches into `/usr/share/doc/mintland/native/`. Runtime files (`control.json`, `wall.log`, `wall.pid`, `ready`) live in `~/.cache/mintland/`.
 
 **Dependencies** (Debian/Ubuntu/Mint):
 
 ```bash
-sudo apt install python3-gi python3-cairo python3-pil gir1.2-gtk-3.0 \
-  gir1.2-webkit2-4.1 libglib2.0-bin libnotify-bin \
-  x11-utils x11-xserver-utils wmctrl webp-pixbuf-loader nemo
+sudo apt install python3-gi python3-gi-cairo python3-cairo python3-pil \
+  gir1.2-gtk-3.0 gir1.2-webkit2-4.1 libglib2.0-bin libnotify-bin \
+  webp-pixbuf-loader
+# for the X11 path via Nemo:
+sudo apt install nemo libgtk-layer-shell0 x11-xserver-utils
 ```
 
-Wayland requires a compositor with `wlr-layer-shell` (Cinnamon 6.8+ / Muffin 6.7.5+) and `libgtk-layer-shell0`, which already comes with `nemo-desktop` on Cinnamon 6.8; the `gir1.2-gtklayershell-0.1` package is not required. Building the X11 helper `deskwall` needs `gcc libx11-dev libxext-dev`.
+Wayland requires a compositor with `wlr-layer-shell` (Cinnamon 6.8+ / Muffin 6.7.5+) and `libgtk-layer-shell0`, which already comes with `nemo-desktop` on Cinnamon 6.8; the `gir1.2-gtklayershell-0.1` package is not required. Building the X11 helper `deskwall` needs `gcc libx11-dev libxext-dev`. On the X11 path via Nemo, `nemo-desktop` must be started before the layer; on XFCE/MATE without Nemo install the patches from `native/` (see [`native/README.md`](native/README.md)); for KDE Plasma install `qml6-module-qtwebengine` and the `native/kde` plugin.
 
 ## Usage
 
@@ -92,9 +95,19 @@ Wayland requires a compositor with `wlr-layer-shell` (Cinnamon 6.8+ / Muffin 6.7
 
 ### How the backends work
 
-**X11:** `themehost.py` creates a `DESKTOP` window; `nemo-desktop` starts before the layer and draws icons above it. `deskwall` is the X11 helper binary. The active window and work area are read via `xprop`/`xwininfo`.
+**X11:** the platform layer lives in `adapters/` (`X11Platform`, EWMH via ctypes `libX11`, icon providers for Nemo/Caja/XFCE/Pcmanfm-qt, window-ordering adapters). `themehost.py` creates a `DESKTOP` window; `nemo-desktop` (or patched xfdesktop/Caja) draws icons above it. `xprop`/`xwininfo`/`wmctrl` are no longer required on the X11 path. Details and the test matrix are in [`docs/en/UNIVERSAL.md`](docs/en/UNIVERSAL.md).
 
-**Wayland:** `themehost.py` creates a `wlr-layer-shell` surface on the `BOTTOM` layer via `layershell.py` (a ctypes wrapper around `libgtk-layer-shell.so.0`). On Cinnamon 6.8 a `BACKGROUND` surface is covered by the background daemon, so after the scene appears (`run/ready`) `wall-on.sh` restarts `nemo-desktop`: its new surface stacks above the scene, keeping icons clickable. Auto-pause reads windows through D-Bus `org.cinnamon.Muffin.Debug.ListWindows` (fallback: `cinnamon-list-windows --json`). Details and limitations are in [`docs/en/WAYLAND.md`](docs/en/WAYLAND.md).
+**Wayland:** `themehost.py` creates a `wlr-layer-shell` surface on the `BOTTOM` layer via `layershell.py` (a ctypes wrapper around `libgtk-layer-shell.so.0`). On Cinnamon 6.8 a `BACKGROUND` surface is covered by the background daemon, so after the scene appears (`run/ready`) `wall-on.sh` restarts `nemo-desktop`: its new surface stacks above the scene, keeping icons clickable. The “show/hide icons” button uses a separate transparent OVERLAY surface over the button rectangle and `org.Cinnamon.Eval` (hides/shows the Nemo window actor). Auto-pause reads windows through D-Bus `org.cinnamon.Muffin.Debug.ListWindows` (fallback: `cinnamon-list-windows --json`). Details and limitations are in [`docs/en/WAYLAND.md`](docs/en/WAYLAND.md).
+
+### Native integrations for XFCE/MATE/KDE (without Nemo)
+
+In [`native/`](native/README.md):
+
+- **KDE Plasma** — wallpaper plugin `native/kde/org.mintland.wallpaper` (`WallpaperItem` + `QtWebEngine`); install into `~/.local/share/plasma/wallpapers/` and select it in Plasma wallpaper settings. Tested on Debian 13 / Plasma 6.3.6 (in a VM with `night.html`).
+- **XFCE** — `native/xfce/xfdesktop-4.20-transparent-background.patch`: xfdesktop becomes transparent while the Mintland layer is active; tested on Debian 13 / XFCE 4.20.1.
+- **MATE** — `native/mate/caja-1.26-transparent-background.patch`: transparent Caja desktop background while the layer is active; tested on Debian 13 / Caja 1.26.4.
+
+The XFCE/MATE patches target Debian 13 versions; Mint/Ubuntu need a forward port or upstreaming. Build and install instructions are in [`native/README.md`](native/README.md).
 
 ## Building from source
 
@@ -131,31 +144,34 @@ The Dark Mode applet owns the dconf keys (including the `picture-uri` wallpaper)
 
 ## Limitations
 
-- Works on Cinnamon/X11 and Cinnamon/Wayland (Cinnamon 6.8+ / Muffin 6.7.5+); other desktop environments are not supported.
+- **Cinnamon/X11 and Cinnamon/Wayland (6.8+ / Muffin 6.7.5+)** work out of the box.
+- **On X11 without Nemo:** XFCE/MATE require the patches from `native/xfce`/`native/mate` (Debian 13 versions; Mint/Ubuntu may need a port) or Nemo as the desktop icon manager with the native xfdesktop/Caja disabled. KDE Plasma uses the `native/kde` plugin (prototype: fixed theme for now, no Plasma icon positions or auto-pause) or Nemo. The Nemo path works on any EWMH WM.
 - Primary monitor only.
-- On Wayland the “show/hide icons” button is unavailable (Nemo is above and receives clicks); fractional scaling 125%/150% is untested; see [`docs/en/WAYLAND.md`](docs/en/WAYLAND.md).
-- On X11 `nemo-desktop` must be running **before** the layer, and `wall-off.sh` restarts `nemo-desktop` after turning it off. On Wayland `wall-on.sh` restarts Nemo after the scene appears so its surface stacks above.
+- On Wayland (Cinnamon) the “show/hide icons” button works through an OVERLAY surface and `org.Cinnamon.Eval` (button hover animation is not reproduced); fractional scaling 125%/150% is untested; see [`docs/en/WAYLAND.md`](docs/en/WAYLAND.md).
+- On X11 with Nemo, `nemo-desktop` must be running **before** the layer, and `wall-off.sh` restarts `nemo-desktop` after turning it off. Patched xfdesktop/Caja do not need this. On Wayland `wall-on.sh` restarts Nemo after the scene appears so its surface stacks above.
 - An active scene loads one core (~65%); on a 20-thread machine that is ~3% total CPU. On battery keep a window maximised so auto-pause kicks in (~0.5% of one core).
 - `switcher.py` only shows themes with status `ready`; `locked` Deskland themes (Maldives, City, etc.) are not available.
 - GIF previews need the WebP loader for GdkPixbuf (`webp-pixbuf-loader`).
 
 ## Files and documentation
 
-- `switcher.py` — control window; `themehost.py` — layer and WebKit (X11 and Wayland); `layershell.py` — Wayland layer-shell via ctypes; `iconsource.py` — icon positions from `gio` + `desktop-metadata`; `deskwall.c` — X11 helper.
+- `switcher.py` — control window; `themehost.py` — layer/WebKit core (X11 and Wayland); `adapters/` — platform layer (X11/EWMH, Wayland, icon providers, window ordering); `layershell.py` — Wayland layer-shell via ctypes; `iconsource.py` — compatibility wrapper over `adapters.icons_nemo`; `deskwall.c` — X11 helper.
+- `native/` — native integrations: KDE Plasma plugin, xfdesktop/Caja patches, instructions (`native/README.md`).
 - `prototype/` — themes, assets and previews; `tools/` — GIF capture, theme contract check, icon grid frame.
 - `wall-on.sh` / `wall-off.sh` / `start-layer.sh` — start and stop the layer.
-- `docs/`: [`THEMES.md`](docs/en/THEMES.md) — how to add a theme; [`WAYLAND.md`](docs/en/WAYLAND.md) — Wayland port plan and results; [`IMPROVEMENTS.md`](docs/en/IMPROVEMENTS.md) — ideas and measurements; [`SAFETY.md`](docs/en/SAFETY.md) — safety contract; [`WOLOLAND.md`](docs/en/WOLOLAND.md) — analysis of another project; [`PAPER.md`](docs/en/PAPER.md) — object theme engine; [`OCCLUSION.md`](docs/en/OCCLUSION.md) — Cinnamon/Muffin layers. Russian originals are in [`docs/`](docs/README.md).
+- `docs/`: [`THEMES.md`](docs/en/THEMES.md) — how to add a theme; [`WAYLAND.md`](docs/en/WAYLAND.md) — Wayland port plan and results; [`UNIVERSAL.md`](docs/en/UNIVERSAL.md) — X11/Wayland universality plan and results; [`IMPROVEMENTS.md`](docs/en/IMPROVEMENTS.md) — ideas and measurements; [`SAFETY.md`](docs/en/SAFETY.md) — safety contract; [`WOLOLAND.md`](docs/en/WOLOLAND.md) — analysis of another project; [`PAPER.md`](docs/en/PAPER.md) — object theme engine; [`OCCLUSION.md`](docs/en/OCCLUSION.md) — Cinnamon/Muffin layers. Russian originals are in [`docs/`](docs/README.md).
 - [`NOTICE`](NOTICE) — Deskland and Animated-Pixel-Wallpaper attribution, GPL file list and trademark notice; [`LICENSE`](LICENSE) — MIT; [`LICENSE.GPL-3.0`](LICENSE.GPL-3.0) — GPL-3.0 for Deskland-derived files.
 
 ## Roadmap
 
-**Done:** layer under icons, icon position reading, themes, auto-pause, switcher, Old map, Pixel room, `.deb` package, Wayland backend (Cinnamon 6.8+, single-monitor MVP).
+**Done:** layer under icons, icon position reading, themes, auto-pause, switcher, Old map, Pixel room, `.deb` package, Wayland backend (Cinnamon 6.8+), X11 adapters, Wayland show/hide icons button, native XFCE/MATE/KDE integrations (prototypes).
 
 **Next:**
 
+- finish the KDE plugin (theme settings, Plasma icon positions, auto-pause) and forward-port the XFCE/MATE patches to Mint/Ubuntu/upstream;
 - autostart and tray;
 - front click-through layer;
-- Wayland: multi-monitor, fractional scaling, show/hide icons button.
+- Wayland: multi-monitor and fractional scaling.
 
 ## Licence
 

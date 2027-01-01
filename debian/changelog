@@ -1,3 +1,23 @@
+mintland (0.7.0) unstable; urgency=medium
+
+  * Wayland/Cinnamon: the show/hide icons button now works through a
+    separate transparent OVERLAY layer-shell surface over the button
+    rectangle; Nemo icons are hidden/shown through org.Cinnamon.Eval.
+  * X11: add adapters/ platform layer (EWMH via libX11 ctypes, automatic
+    backend/desktop selection, icon providers for Nemo/Caja/XFCE/
+    Pcmanfm-qt, generic fallback adapters); move X11/Wayland code out of
+    themehost.py; scripts no longer require Cinnamon, wmctrl or deskwall
+    on the X11 path.
+  * Native X11 integrations without Nemo: Plasma wallpaper plugin
+    (native/kde), transparent-background patches for xfdesktop 4.20
+    (native/xfce) and Caja 1.26 (native/mate), tested on Debian 13 VMs.
+  * Switcher: detect a running themehost even when the PID file is in a
+    different runtime; add python3-gi-cairo dependency; install adapters/
+    and native/ files.
+  * Docs: add UNIVERSAL.md plan/results, update README and WAYLAND docs.
+
+ -- Alex <smartor777@gmail.com>  Sat, 02 Jan 2027 00:43:07 +0300
+
 mintland (0.6.1) unstable; urgency=medium
 
   * Add Wayland backend: auto-detect X11/Wayland from the GDK display,

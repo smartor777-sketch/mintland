@@ -36,6 +36,43 @@ case "$SESSION_TYPE" in
         ;;
 esac
 
+# Адаптер рабочего стола (nemo/caja/xfce/pcmanfm-qt/none). На Wayland пока
+# только Cinnamon/Nemo; на X11 определяется по процессам/окружению.
+detect_desktop() {
+    if [ "$BACKEND" = wayland ]; then
+        echo nemo
+        return
+    fi
+    if [ -f "$DIR/adapters/selection.py" ]; then
+        python3 "$DIR/adapters/selection.py" "$BACKEND" 2>/dev/null || true
+    fi
+}
+DESKTOP="$(detect_desktop)"
+[ -n "$DESKTOP" ] || DESKTOP=none
+export MINTLAND_DESKTOP="$DESKTOP"
+
+if [ "$BACKEND" = x11 ]; then
+    case "$DESKTOP" in
+        nemo|xfce|caja) ;;
+        *)
+            say "Mintland на X11 работает через Nemo или патченные xfdesktop/Caja (сейчас: $DESKTOP). Для XFCE/MATE установите нативный патч из native/ или запустите nemo-desktop."
+            exit 1
+            ;;
+    esac
+fi
+if [ "$BACKEND" = x11 ] && { [ "$DESKTOP" = xfce ] || [ "$DESKTOP" = caja ]; }; then
+    if ! python3 - "$DIR" <<'PY' 2>/dev/null
+import sys
+sys.path.insert(0, sys.argv[1])
+from adapters.x11lib import root_property_present, DESKTOP_CAPABILITY_PROPERTY
+sys.exit(0 if root_property_present(DESKTOP_CAPABILITY_PROPERTY) else 1)
+PY
+    then
+        say "Установлен непропатченный $DESKTOP: для прозрачного фона нужен патч из native/ (или запустите nemo-desktop)."
+        exit 1
+    fi
+fi
+
 # 0. Очистка возможного зависшего состояния (осиротевшие окна от предыдущего запуска)
 #    Исключаем текущий процесс, чтобы не убить самого себя при тестировании из терминала.
 for pid in /proc/[0-9]*; do
@@ -56,17 +93,29 @@ sleep 0.5
 rm -f "$PIDF"
 rm -f "$RUN/ready"
 
-# 2. Окружение: Cinnamon и рабочий стол Nemo — обязательны
-#    (см. docs/SAFETY.md).
-case "${XDG_CURRENT_DESKTOP:-}" in
-    *Cinnamon*) ;;
-    *)
-        say "Mintland рассчитан на Cinnamon (сейчас: ${XDG_CURRENT_DESKTOP:-?})."
+# 2. Окружение: Wayland-бэкенд пока рассчитан на Cinnamon; на X11 подходит
+#    любой EWMH-WM, а адаптер рабочего стола выбирается отдельно.
+if [ "$BACKEND" = wayland ]; then
+    case "${XDG_CURRENT_DESKTOP:-}" in
+        *Cinnamon*) ;;
+        *)
+            say "Wayland-бэкенд Mintland пока поддерживает только Cinnamon (сейчас: ${XDG_CURRENT_DESKTOP:-?})."
+            exit 1
+            ;;
+    esac
+fi
+if [ "$DESKTOP" = nemo ]; then
+    if ! command -v nemo-desktop >/dev/null 2>&1; then
+        say "Не найден nemo-desktop. Установите Nemo: Mintland использует его иконки."
         exit 1
-        ;;
-esac
-if ! command -v nemo-desktop >/dev/null 2>&1; then
-    say "Не найден nemo-desktop. Установите Nemo: Mintland использует его иконки."
+    fi
+fi
+if [ "$DESKTOP" = xfce ] && ! command -v xfdesktop >/dev/null 2>&1; then
+    say "Не найден xfdesktop."
+    exit 1
+fi
+if [ "$DESKTOP" = caja ] && ! command -v caja >/dev/null 2>&1; then
+    say "Не найден caja."
     exit 1
 fi
 
@@ -98,13 +147,18 @@ sys.exit(0 if any(is_nemo(w) for w in data) else 1)
             pgrep -x nemo-desktop >/dev/null
         fi
     else
-        # WM_CLASS не зависит от языка: заголовок может быть «Рабочий стол»
-        # или «Desktop», а класс всегда nemo-desktop.Nemo-desktop.
-        wmctrl -lx 2>/dev/null | grep -q "nemo-desktop\.Nemo-desktop"
+        # WM_CLASS не зависит от языка: ищем окно Nemo через EWMH (Xlib).
+        python3 - "$DIR" <<'PY' 2>/dev/null
+import sys
+sys.path.insert(0, sys.argv[1])
+from adapters.x11lib import window_present_by_class
+sys.exit(0 if window_present_by_class(["nemo-desktop", "Nemo-desktop"]) else 1)
+PY
     fi
 }
 
-if [ "$BACKEND" = x11 ]; then
+# На X11 Nemo должен владеть рабочим столом ДО появления нашего DESKTOP-окна.
+if [ "$BACKEND" = x11 ] && [ "$DESKTOP" = nemo ]; then
     if ! desk_window_present; then
         if pgrep -x nemo-desktop >/dev/null; then
             # Процесс есть, но роль рабочего стола он не взял: пока наш слой
@@ -145,35 +199,16 @@ fi
 echo "$PID" > "$PIDF"
 echo "== $(date '+%F %T') started, pid $PID ==" >> "$LOG"
 
-# 5. Дождаться окна слоя.
-#
-#    nemo-desktop должен успеть занять роль рабочего стола ДО появления нашего
-#    DESKTOP-окна (иначе он откажется — см. docs/SAFETY.md). Это уже
-#    проверено в шаге 2, поэтому здесь только ждём map нашего окна.
-#
-#    Поднимать nemo через `deskwall -u` НЕ нужно и вредно: замер показал,
-#    что XRaiseWindow сбрасывает правильный порядок, который Muffin
-#    выставил сам, — и иконки уходят под сцену. themehost.py сам поправляет
-#    стек переустановкой типа окна.
+# 5. Дождаться map нашего окна: themehost пишет run/ready по map-event
+#    (работает одинаково для X11 и Wayland, без wmctrl).
 LAYER_OK=0
-if [ "$BACKEND" = wayland ]; then
-    # На Wayland у layer-surface нет X-окна: ждём маркер map-event.
-    for _ in $(seq 1 60); do
-        if [ -f "$RUN/ready" ]; then
-            LAYER_OK=1
-            break
-        fi
-        sleep 0.25
-    done
-else
-    for _ in $(seq 1 40); do
-        if wmctrl -l 2>/dev/null | grep -q "mintland-wall"; then
-            LAYER_OK=1
-            break
-        fi
-        sleep 0.25
-    done
-fi
+for _ in $(seq 1 60); do
+    if [ -f "$RUN/ready" ]; then
+        LAYER_OK=1
+        break
+    fi
+    sleep 0.25
+done
 
 if [ "$LAYER_OK" != 1 ]; then
     say "Окно слоя не появилось — см. $LOG"
@@ -186,7 +221,8 @@ fi
 #    выше уже созданной поверхности Nemo. Новая поверхность Nemo,
 #    созданная после нашей, ложится выше сцены — иконки снова видны
 #    и кликабельны. На X11 этого делать нельзя: там Nemo обязан владеть
-#    рабочим столом ДО появления нашего DESKTOP-окна (docs/SAFETY.md).
+#    рабочим столом ДО появления нашего DESKTOP-окна (docs/SAFETY.md),
+#    а generic X11-адаптеры вообще не трогают чужие процессы.
 if [ "$BACKEND" = wayland ]; then
     pkill -x nemo-desktop 2>/dev/null
     sleep 1

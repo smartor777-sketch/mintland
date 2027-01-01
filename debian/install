@@ -2,6 +2,7 @@ switcher.py usr/lib/mintland/
 themehost.py usr/lib/mintland/
 layershell.py usr/lib/mintland/
 iconsource.py usr/lib/mintland/
+adapters usr/lib/mintland/
 wall-on.sh usr/lib/mintland/
 wall-off.sh usr/lib/mintland/
 start-layer.sh usr/lib/mintland/
@@ -19,3 +20,4 @@ LICENSE.GPL-3.0 usr/share/doc/mintland/
 NOTICE         usr/share/doc/mintland/
 docs/*.md usr/share/doc/mintland/
 docs/en/*.md usr/share/doc/mintland/en/
+native usr/share/doc/mintland/
