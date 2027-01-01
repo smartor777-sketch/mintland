@@ -1,5 +1,6 @@
 switcher.py usr/lib/mintland/
 themehost.py usr/lib/mintland/
+layershell.py usr/lib/mintland/
 iconsource.py usr/lib/mintland/
 wall-on.sh usr/lib/mintland/
 wall-off.sh usr/lib/mintland/

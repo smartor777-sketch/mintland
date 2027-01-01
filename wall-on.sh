@@ -21,6 +21,21 @@ LOG="$RUN/wall.log"
 
 say() { notify-send -a Mintland "Mintland" "$1" 2>/dev/null || true; }
 
+# Бэкенд: X11 или Wayland. Если XDG_SESSION_TYPE не задан, смотрим на
+# WAYLAND_DISPLAY (актуально при ручном запуске из терминала).
+SESSION_TYPE="${XDG_SESSION_TYPE:-}"
+if [ -z "$SESSION_TYPE" ]; then
+    if [ -n "${WAYLAND_DISPLAY:-}" ]; then SESSION_TYPE=wayland; else SESSION_TYPE=x11; fi
+fi
+case "$SESSION_TYPE" in
+    x11) BACKEND=x11 ;;
+    wayland) BACKEND=wayland ;;
+    *)
+        say "Нужна X11- или Wayland-сессия (сейчас: ${SESSION_TYPE:-?})."
+        exit 1
+        ;;
+esac
+
 # 0. Очистка возможного зависшего состояния (осиротевшие окна от предыдущего запуска)
 #    Исключаем текущий процесс, чтобы не убить самого себя при тестировании из терминала.
 for pid in /proc/[0-9]*; do
@@ -39,17 +54,14 @@ for p in $(pgrep -x deskwall); do
 done
 sleep 0.5
 rm -f "$PIDF"
+rm -f "$RUN/ready"
 
-# 2. Окружение: X11, Cinnamon и рабочий стол Nemo — обязательны
+# 2. Окружение: Cinnamon и рабочий стол Nemo — обязательны
 #    (см. docs/SAFETY.md).
-if [ "${XDG_SESSION_TYPE:-}" != "x11" ]; then
-    say "Сессия не X11 (${XDG_SESSION_TYPE:-?}) — слой требует X11."
-    exit 1
-fi
 case "${XDG_CURRENT_DESKTOP:-}" in
     *Cinnamon*) ;;
     *)
-        say "Mintland рассчитан на Cinnamon/X11 (сейчас: ${XDG_CURRENT_DESKTOP:-?})."
+        say "Mintland рассчитан на Cinnamon (сейчас: ${XDG_CURRENT_DESKTOP:-?})."
         exit 1
         ;;
 esac
@@ -63,26 +75,52 @@ fi
 # («Desktop already managed by another application»). Если процесс жив, но
 # окна нет, иконок не будет никогда — сколько ни жди.
 desk_window_present() {
-    # WM_CLASS не зависит от языка: заголовок может быть «Рабочий стол»
-    # или «Desktop», а класс всегда nemo-desktop.Nemo-desktop.
-    wmctrl -lx 2>/dev/null | grep -q "nemo-desktop\.Nemo-desktop"
+    if [ "$BACKEND" = wayland ]; then
+        if command -v cinnamon-list-windows >/dev/null 2>&1; then
+            cinnamon-list-windows --json 2>/dev/null | python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+def is_nemo(w):
+    if w.get("window-type") != 1 or not w.get("mapped") or w.get("hidden"):
+        return False
+    pid = w.get("client-pid") or w.get("pid")
+    try:
+        with open("/proc/%d/comm" % int(pid)) as f:
+            return f.read().strip() == "nemo-desktop"
+    except Exception:
+        return False
+sys.exit(0 if any(is_nemo(w) for w in data) else 1)
+' 2>/dev/null
+        else
+            pgrep -x nemo-desktop >/dev/null
+        fi
+    else
+        # WM_CLASS не зависит от языка: заголовок может быть «Рабочий стол»
+        # или «Desktop», а класс всегда nemo-desktop.Nemo-desktop.
+        wmctrl -lx 2>/dev/null | grep -q "nemo-desktop\.Nemo-desktop"
+    fi
 }
 
-if ! desk_window_present; then
-    if pgrep -x nemo-desktop >/dev/null; then
-        # Процесс есть, но роль рабочего стола он не взял: пока наш слой
-        # работал, Nemo видел чужое DESKTOP-окно. Перезапускаем.
-        pkill -x nemo-desktop 2>/dev/null
-        sleep 1
-    fi
-    setsid nohup nemo-desktop >/dev/null 2>&1 < /dev/null &
-    for _ in $(seq 1 60); do
-        desk_window_present && break
-        sleep 0.25
-    done
+if [ "$BACKEND" = x11 ]; then
     if ! desk_window_present; then
-        say "Рабочий стол Nemo не поднялся — иконки не рисуются. Запустите: nemo-desktop"
-        exit 1
+        if pgrep -x nemo-desktop >/dev/null; then
+            # Процесс есть, но роль рабочего стола он не взял: пока наш слой
+            # работал, Nemo видел чужое DESKTOP-окно. Перезапускаем.
+            pkill -x nemo-desktop 2>/dev/null
+            sleep 1
+        fi
+        setsid nohup env -u MINTLAND_RUNTIME -u MINTLAND_DATA nemo-desktop >/dev/null 2>&1 < /dev/null &
+        for _ in $(seq 1 60); do
+            desk_window_present && break
+            sleep 0.25
+        done
+        if ! desk_window_present; then
+            say "Рабочий стол Nemo не поднялся — иконки не рисуются. Запустите: nemo-desktop"
+            exit 1
+        fi
     fi
 fi
 
@@ -118,17 +156,53 @@ echo "== $(date '+%F %T') started, pid $PID ==" >> "$LOG"
 #    выставил сам, — и иконки уходят под сцену. themehost.py сам поправляет
 #    стек переустановкой типа окна.
 LAYER_OK=0
-for _ in $(seq 1 40); do
-    if wmctrl -l 2>/dev/null | grep -q "mintland-wall"; then
-        LAYER_OK=1
-        break
-    fi
-    sleep 0.25
-done
+if [ "$BACKEND" = wayland ]; then
+    # На Wayland у layer-surface нет X-окна: ждём маркер map-event.
+    for _ in $(seq 1 60); do
+        if [ -f "$RUN/ready" ]; then
+            LAYER_OK=1
+            break
+        fi
+        sleep 0.25
+    done
+else
+    for _ in $(seq 1 40); do
+        if wmctrl -l 2>/dev/null | grep -q "mintland-wall"; then
+            LAYER_OK=1
+            break
+        fi
+        sleep 0.25
+    done
+fi
 
 if [ "$LAYER_OK" != 1 ]; then
     say "Окно слоя не появилось — см. $LOG"
     exit 1
+fi
+
+# 6. Wayland: перезапускаем nemo-desktop ПОСЛЕ появления слоя.
+#
+#    На Cinnamon 6.8/Muffin 6.8 сцена в layer-shell BOTTOM оказывается
+#    выше уже созданной поверхности Nemo. Новая поверхность Nemo,
+#    созданная после нашей, ложится выше сцены — иконки снова видны
+#    и кликабельны. На X11 этого делать нельзя: там Nemo обязан владеть
+#    рабочим столом ДО появления нашего DESKTOP-окна (docs/SAFETY.md).
+if [ "$BACKEND" = wayland ]; then
+    pkill -x nemo-desktop 2>/dev/null
+    sleep 1
+    setsid nohup env -u MINTLAND_RUNTIME -u MINTLAND_DATA nemo-desktop >/dev/null 2>&1 < /dev/null &
+    NEMO_OK=0
+    for _ in $(seq 1 80); do
+        if desk_window_present; then
+            NEMO_OK=1
+            break
+        fi
+        sleep 0.25
+    done
+    if [ "$NEMO_OK" != 1 ]; then
+        say "Слой включён, но рабочий стол Nemo не поднялся — иконок не видно. Запустите: nemo-desktop"
+        exit 0
+    fi
 fi
 
 say "Слой включён (PID $PID)."

@@ -37,17 +37,34 @@ fi
 
 command -v mpv >/dev/null || true
 
-[ "${XDG_SESSION_TYPE:-}" = "x11" ] || notify_err "Нужна X11-сессия (сейчас: ${XDG_SESSION_TYPE:-?})."
+# Бэкенд: X11 или Wayland. Если XDG_SESSION_TYPE не задан, смотрим на
+# WAYLAND_DISPLAY (актуально при ручном запуске из терминала).
+SESSION_TYPE="${XDG_SESSION_TYPE:-}"
+if [ -z "$SESSION_TYPE" ]; then
+    if [ -n "${WAYLAND_DISPLAY:-}" ]; then SESSION_TYPE=wayland; else SESSION_TYPE=x11; fi
+fi
+case "$SESSION_TYPE" in
+    x11) BACKEND=x11 ;;
+    wayland) BACKEND=wayland ;;
+    *) notify_err "Нужна X11- или Wayland-сессия (сейчас: ${SESSION_TYPE:-?})." ;;
+esac
 case "${XDG_CURRENT_DESKTOP:-}" in
     *Cinnamon*) ;;
-    *) notify_err "Mintland рассчитан на Cinnamon/X11 (сейчас: ${XDG_CURRENT_DESKTOP:-?})." ;;
+    *) notify_err "Mintland рассчитан на Cinnamon (сейчас: ${XDG_CURRENT_DESKTOP:-?})." ;;
 esac
 command -v nemo-desktop >/dev/null 2>&1 || \
     notify_err "Не найден nemo-desktop. Установите Nemo: Mintland использует его иконки."
-[ -x "$DIR/bin/deskwall" ] || notify_err "bin/deskwall не собран (см. deskwall.c)"
+if [ "$BACKEND" = x11 ]; then
+    [ -x "$DIR/bin/deskwall" ] || notify_err "bin/deskwall не собран (см. deskwall.c)"
+else
+    # На Wayland GTK должен выбрать нативный Wayland-бэкенд, даже если
+    # в окружении присутствует DISPLAY от XWayland.
+    export GDK_BACKEND=wayland
+fi
 [ -f "$DIR/themehost.py" ] || notify_err "themehost.py не найден"
 HTML="${DESKLAND_HTML:-$DATA/prototype/flat.html}"
 [ -f "$HTML" ] || notify_err "Тема не найдена: $HTML"
+rm -f "$RUN/ready"
 
 # хост: окно типа DESKTOP + keep_below, WebKit рисует сцену под иконками.
 # Используется аппаратное ускорение (WebGL2 через Mesa); софтверный рендер
@@ -64,6 +81,7 @@ if command -v ionice >/dev/null 2>&1; then
 fi
 
 setsid $NICE python3 "$DIR/themehost.py" \
-    --html "$HTML" --control "$RUN/control.json" --marker mintland-wall &
+    --html "$HTML" --control "$RUN/control.json" --marker mintland-wall \
+    --backend "$BACKEND" &
 disown 2>/dev/null || true
 exit 0

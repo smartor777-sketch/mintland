@@ -4,8 +4,21 @@
 
 > **Document:** technical analysis and work plan.  
 > **Date:** 13.11.2026.  
-> **Status:** research is complete, the live Wayland test is still ahead. The current machine runs X11, Cinnamon 6.6.9 and Muffin 6.6.3 — layer-shell is not available here yet.  
+> **Status as of 01.01.2027:** the Wayland backend is implemented and verified on a live Cinnamon 6.8.7 / Muffin 6.8.9 session. The original plan is kept below; the actual implementation differs in one key place (`BOTTOM` layer instead of `BACKGROUND`), see “Actual implementation”.
 > **Subject:** porting Mintland from X11 to Wayland for Cinnamon 6.8+ / Muffin 6.7.5+. Scenes, `switcher.py`, `iconsource.py` and the `icons/pause/settings` protocol are carried over; the platform layer changes — `themehost.py`, the launch scripts and auto-pause.
+
+## Actual Implementation (01.01.2027)
+
+- **Backend detection.** `themehost.detect_backend()` inspects the actual GDK display: `GdkWaylandDisplay` → `wayland`, otherwise `x11`. There is `--backend auto|x11|wayland`. The scripts detect the session via `XDG_SESSION_TYPE`, falling back to `WAYLAND_DISPLAY`.
+- **`layershell.py`.** A ctypes wrapper around `libgtk-layer-shell.so.0` (supports both the `gtk_layer_*` API from 0.10 and the older `gtk_layer_shell_*`). The `gir1.2-gtklayershell-0.1` package is not required: the library is already installed with `nemo-desktop`.
+- **Wayland window.** `wlr-layer-shell`, layer **`BOTTOM`** (not `BACKGROUND`), anchored to all edges, `exclusive_zone=-1`, `keyboard_mode=NONE`, namespace `mintland-wall`.
+- **Why `BOTTOM` rather than `BACKGROUND`.** On Cinnamon 6.8.7 / Muffin 6.8.9 a `BACKGROUND` surface ends up below the background daemon (`cinnamon-background-daemon`) and is invisible. In `BOTTOM` the scene is visible, but it is created above the already running `nemo-desktop`. Therefore `wall-on.sh` restarts `nemo-desktop` after `run/ready`: its new surface is created later and stacks above the scene, so icons stay visible and clickable. `wall-off.sh` does not restart Nemo on Wayland — it simply stays in place.
+- **Layer readiness.** `themehost.py` writes `run/ready` on `map-event`; `wall-on.sh` waits for that file on Wayland instead of `wmctrl`. `wall-off.sh` removes the marker.
+- **Auto-pause.** D-Bus `org.cinnamon.Muffin.Debug.ListWindows` (fallback: `cinnamon-list-windows --json`). The active window is found by `focused`; `DESKTOP`/`DOCK`/menu/tooltip/notification types are skipped; pause when a window covers ≥ 92% of the monitor. Mintland's own window also appears in `ListWindows` as `DESKTOP`, so the type filter is essential.
+- **Scale and coordinates.** `self.scale = Gdk.Monitor.get_scale_factor()` (on the test machine 2: 2560×1440 physical → 1280×720 logical, WebKit `devicePixelRatio=2`). The `icons` protocol is unchanged: the host multiplies logical rectangles by `s`, the page divides by `m.s`. `workarea` is converted to physical pixels; on Cinnamon `Gdk.Monitor.get_workarea()` does not subtract the panel, so `_NET_WORKAREA` is used as an additional source when its dimensions look like physical pixels.
+- **“Show/hide icons” button (`toggle-icons`).** Unavailable on Wayland: Nemo is above and receives clicks, and another client's window cannot be unmapped via layer-shell. The scene's input region is always empty.
+- **MVP limitations.** Primary monitor only; fractional scaling (125%/150%) untested; KDE Plasma and GNOME unsupported.
+- **Verified on this machine** (Cinnamon 6.8.7, Muffin 6.8.9, Nemo 6.8.7, Wayland, 2560×1440, scale 2): the scene is visible underneath the icons; `wall-on.sh` → `wall-off.sh` → `wall-on.sh` cycle; live theme switch meadow → pixelroom; auto-pause with a maximized OpenCode window and resume on minimize; no errors in `run/wall.log`. The X11 path is preserved with the same logic.
 
 ## Contents
 
@@ -27,7 +40,7 @@
 ## 0. TL;DR
 
 - **There is no need to rewrite everything.** HTML/WebGL scenes, settings, themes, GIF previews, `switcher.py` and reading icon positions do not depend on X11.
-- **`deskwall.c` is not needed on Wayland.** Icons are drawn by `nemo-desktop`, which in Cinnamon 6.8 itself becomes a layer-shell client of the `BOTTOM` layer. The scene must sit in the `BACKGROUND` layer — then the icons are guaranteed to be above it.
+- **`deskwall.c` is not needed on Wayland.** Icons are drawn by `nemo-desktop`, which in Cinnamon 6.8 itself becomes a layer-shell client of the `BOTTOM` layer. The original plan put the scene in the `BACKGROUND` layer; in practice (Cinnamon 6.8.7 / Muffin 6.8.9) the background daemon covers it there, so the implementation uses `BOTTOM` and restarts `nemo-desktop` after the scene appears (see “Actual Implementation”).
 - **`xprop` and `xwininfo` do not work on Wayland** for native windows. Auto-pause has to be moved to `cinnamon-list-windows --json` or a direct D-Bus call to `org.cinnamon.Muffin.Debug.ListWindows`.
 - **The main risk is not code, but the ordering inside `BACKGROUND`.** `csd-background` (the system wallpaper) lives there too. The protocol does not define the order within a single layer. If `csd-background` ends up above Mintland, the scene will not be visible. This must be checked first.
 - **Multi-monitor is not "almost free".** Layer-shell gives a surface per output, but you need a separate `GtkWindow`/WebView per monitor, icon filtering per monitor and scale handling. That is a separate stage.

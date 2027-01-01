@@ -1339,8 +1339,8 @@ class Switcher(Gtk.Window):
         ver = app_version()
         if ver:
             dlg.set_version(ver)
-        dlg.set_comments("Animated desktop wallpaper for Cinnamon/X11" if self.lang == "en"
-                         else "Анимированные обои для Cinnamon/X11")
+        dlg.set_comments("Animated desktop wallpaper for Cinnamon (X11/Wayland)" if self.lang == "en"
+                         else "Анимированные обои для Cinnamon (X11/Wayland)")
         dlg.set_website("https://github.com/alexkotov-dev/mintland")
         dlg.set_website_label("GitHub")
         dlg.set_license_type(Gtk.License.GPL_3_0)

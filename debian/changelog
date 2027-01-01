@@ -1,3 +1,24 @@
+mintland (0.6.1) unstable; urgency=medium
+
+  * Add Wayland backend: auto-detect X11/Wayland from the GDK display,
+    with --backend auto|x11|wayland override.
+  * Add layershell.py, a ctypes wrapper around libgtk-layer-shell.so.0
+    (supports both gtk_layer_* 0.10 and legacy gtk_layer_shell_* names);
+    no gtk-layer-shell GIR package is required.
+  * Wayland window uses wlr-layer-shell on the BOTTOM layer, anchored to
+    all edges, exclusive_zone=-1, keyboard_mode=NONE; wall-on.sh writes
+    run/ready on map-event and restarts nemo-desktop so icons stay above
+    the scene; wall-off.sh leaves Nemo running on Wayland.
+  * Wayland auto-pause via org.cinnamon.Muffin.Debug.ListWindows with
+    cinnamon-list-windows --json fallback; monitor scale from Gdk and
+    workarea refinement via _NET_WORKAREA.
+  * Scripts: X11/Wayland session detection, Wayland-aware Nemo handling,
+    and a clean environment (MINTLAND_* removed) for restarted Nemo.
+  * Rewrite README.md and README.en.md for v0.6.1; document Wayland
+    implementation details and limitations in docs/WAYLAND.md.
+
+ -- Alex <smartor777@gmail.com>  Fri, 01 Jan 2027 21:01:55 +0300
+
 mintland (0.6.0) unstable; urgency=medium
 
   * Switcher: group themes into Nature / Maps / Pixel art tabs.

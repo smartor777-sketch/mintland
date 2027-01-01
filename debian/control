@@ -22,11 +22,13 @@ Depends: ${shlibs:Depends}, ${misc:Depends},
          x11-xserver-utils,
          wmctrl,
          webp-pixbuf-loader
+Recommends: libgtk-layer-shell0
 Suggests: cinnamon
-Description: animated clickable desktop wallpaper for Cinnamon/X11
+Description: animated clickable desktop wallpaper for Cinnamon (X11/Wayland)
  Mintland draws an animated scene behind the desktop icons on Linux Mint
- (Cinnamon/X11). The scene reacts to icon positions and keeps the icons
- clickable.
+ Cinnamon, both in X11 and Wayland sessions. The scene reacts to icon
+ positions and keeps the icons clickable.
  .
  It requires Nemo, which provides the desktop icons and their positions.
- Wayland and other desktop environments are not supported.
+ On Wayland it also needs a compositor with wlr-layer-shell support
+ (Cinnamon 6.8+ / Muffin 6.7.5+) and libgtk-layer-shell0.
