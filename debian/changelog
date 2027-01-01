@@ -1,3 +1,11 @@
+mintland (0.8.1) unstable; urgency=medium
+
+  * Switcher: style GTK tooltips explicitly in Light view (cream
+    background, dark text, border) so theme-card descriptions are
+    readable instead of dark-on-dark/black.
+
+ -- Alex <smartor777@gmail.com>  Sat, 02 Jan 2027 01:45:00 +0300
+
 mintland (0.8.0) unstable; urgency=medium
 
   * KDE Plasma wallpaper plugin: live theme/parameter/language sync from

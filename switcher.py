@@ -821,6 +821,13 @@ class Switcher(Gtk.Window):
             window { background-color: #fbf6ea; color: #2b2b2b; }
             label, button, combobox, combobox * , entry, entry * { color: #2b2b2b; }
             .hint { color: #5a5a5a; }
+            tooltip.background {
+                background-color: #fbf6ea;
+                color: #2b2b2b;
+                border: 1px solid #b58a6a;
+                border-radius: 8px;
+            }
+            tooltip label { color: #2b2b2b; }
             """
             tab_bg = "#f3e8dd"
             tab_dot = "alpha(#b88a6a, 0.45)"
