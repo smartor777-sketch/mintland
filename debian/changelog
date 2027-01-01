@@ -1,3 +1,16 @@
+mintland (0.9.0) unstable; urgency=medium
+
+  * Switcher: add interface font selection (family, size, style) with a
+    reset-to-system button; the choice is saved as "font" in
+    ~/.config/mintland/settings.json and applied via the app CSS provider.
+  * About dialog: remove the temporary screen-wide 115%/110% label/button
+    font-size override, which also enlarged the main window (and could
+    leave fonts bigger); the dialog now uses the chosen interface font at
+    normal size.
+  * README: mention interface font selection.
+
+ -- Alex <smartor777@gmail.com>  Sat, 02 Jan 2027 01:51:00 +0300
+
 mintland (0.8.1) unstable; urgency=medium
 
   * Switcher: style GTK tooltips explicitly in Light view (cream

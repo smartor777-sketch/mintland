@@ -4,7 +4,7 @@
 
 **Mintland** draws an animated scene underneath the desktop icons. The scene reacts to icon positions, while the icons stay visible and clickable. It works out of the box on Cinnamon: X11 (Nemo icons) and Wayland (Cinnamon 6.8+ / Muffin 6.7.5+). On X11 there are also native integrations for XFCE (xfdesktop patch), MATE (Caja patch) and KDE Plasma (wallpaper plugin), plus a generic Nemo-based path on any EWMH WM. The session backend and desktop adapter are detected automatically.
 
-**Version:** v0.8.1 · **Package:** [`mintland_0.8.1_amd64.deb`](https://github.com/smartor777-sketch/mintland/releases/tag/v0.8.1)
+**Version:** v0.9.0 · **Package:** [`mintland_0.9.0_amd64.deb`](https://github.com/smartor777-sketch/mintland/releases/tag/v0.9.0)
 
 Inspired by [Deskland](https://github.com/BLEZZ0102/Deskland) and [Animated-Pixel-Wallpaper](https://github.com/NetWiis/Animated-Pixel-Wallpaper-).
 
@@ -13,7 +13,7 @@ Inspired by [Deskland](https://github.com/BLEZZ0102/Deskland) and [Animated-Pixe
 - Six animated themes: **Beach, Meadow, Night, Forest, Old map, Pixel room**.
 - The scene sits **under the desktop icons**: icons remain visible and clickable, and the theme highlights/wraps around their positions.
 - **Auto-pause** when the active window covers the desktop (maximized, fullscreen or covering ≥ 92% of the monitor).
-- **Graphical switcher**: theme categories, animated GIF previews, live settings, Russian/English UI, System/Light/Dark appearance, single-instance activation.
+- **Graphical switcher**: theme categories, animated GIF previews, live settings, Russian/English UI, System/Light/Dark appearance, interface font selection, single-instance activation.
 - **Two backends:** X11 (`DESKTOP` window, desktop adapters) and Wayland (`wlr-layer-shell` + `nemo-desktop`), selected automatically from the GDK display.
 - **Native X11 integrations:** KDE Plasma wallpaper plugin (`native/kde`, installed by the package), transparent-background patches for xfdesktop 4.20/4.18 (`native/xfce`) and Caja 1.26 (`native/mate`) — the scene runs under native XFCE/MATE/KDE icons without Nemo.
 - **No `gsettings`/`dconf` calls**: only its own files in `~/.config/mintland` and `run/`/`~/.cache/mintland`.
@@ -65,10 +65,10 @@ Weather comes from Open-Meteo (no API key). The scene is recomputed only when th
 
 ## Installation
 
-Ready package: [Releases v0.8.1](https://github.com/smartor777-sketch/mintland/releases/tag/v0.8.1):
+Ready package: [Releases v0.9.0](https://github.com/smartor777-sketch/mintland/releases/tag/v0.9.0):
 
 ```bash
-sudo apt install ./mintland_0.8.1_amd64.deb
+sudo apt install ./mintland_0.9.0_amd64.deb
 ```
 
 The package installs code into `/usr/lib/mintland`, themes and previews into `/usr/share/mintland`, the menu entry, the KDE wallpaper plugin into `/usr/share/plasma/wallpapers/org.mintland.wallpaper`, and native integration sources/patches into `/usr/share/doc/mintland/native/`. Runtime files (`control.json`, `wall.log`, `wall.pid`, `ready`) live in `~/.cache/mintland/`.

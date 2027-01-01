@@ -4,7 +4,7 @@
 
 **Mintland** рисует анимированную сцену под иконками рабочего стола. Сцена реагирует на положение иконок, а сами иконки остаются видимыми и кликабельными. В Cinnamon работает сразу: X11 (иконки Nemo) и Wayland (Cinnamon 6.8+ / Muffin 6.7.5+). На X11 также есть нативные интеграции для XFCE (патч xfdesktop), MATE (патч Caja) и KDE Plasma (плагин обоев), а также универсальный путь через Nemo на любом EWMH-WM. Тип сессии и адаптер рабочего стола определяются автоматически.
 
-**Версия:** v0.8.1 · **Пакет:** [`mintland_0.8.1_amd64.deb`](https://github.com/smartor777-sketch/mintland/releases/tag/v0.8.1)
+**Версия:** v0.9.0 · **Пакет:** [`mintland_0.9.0_amd64.deb`](https://github.com/smartor777-sketch/mintland/releases/tag/v0.9.0)
 
 Проект по мотивам [Deskland](https://github.com/BLEZZ0102/Deskland) и [Animated-Pixel-Wallpaper](https://github.com/NetWiis/Animated-Pixel-Wallpaper-).
 
@@ -13,7 +13,7 @@
 - Шесть анимированных тем: **Пляж, Луг, Ночь, Лес, Старая карта, Пиксельная комната**.
 - Сцена лежит **под иконками рабочего стола**: иконки видны и кликабельны, а тема подсвечивает/обтекает их позиции.
 - **Авто-пауза**, когда активное окно перекрывает рабочий стол (развёрнутое, полноэкранное или занимающее ≥ 92% монитора).
-- **Графический переключатель**: категории тем, GIF-превью, настройки на лету, русский/английский интерфейс, режим System/Light/Dark, single-instance.
+- **Графический переключатель**: категории тем, GIF-превью, настройки на лету, русский/английский интерфейс, режим System/Light/Dark, выбор шрифта интерфейса, single-instance.
 - **Два бэкенда:** X11 (`DESKTOP`-окно, адаптеры рабочих столов) и Wayland (`wlr-layer-shell` + `nemo-desktop`), автовыбор по GDK display.
 - **Нативные интеграции X11:** плагин обоев KDE Plasma (`native/kde`, ставится вместе с пакетом), патчи прозрачного фона для xfdesktop 4.20/4.18 (`native/xfce`) и Caja 1.26 (`native/mate`) — сцена работает под штатными иконками XFCE/MATE/KDE без Nemo.
 - **Без `gsettings`/`dconf`**: только собственные файлы в `~/.config/mintland` и `run/`/`~/.cache/mintland`.
@@ -65,10 +65,10 @@
 
 ## Установка
 
-Готовый пакет — в [Releases v0.8.1](https://github.com/smartor777-sketch/mintland/releases/tag/v0.8.1):
+Готовый пакет — в [Releases v0.9.0](https://github.com/smartor777-sketch/mintland/releases/tag/v0.9.0):
 
 ```bash
-sudo apt install ./mintland_0.8.1_amd64.deb
+sudo apt install ./mintland_0.9.0_amd64.deb
 ```
 
 Пакет ставит код в `/usr/lib/mintland`, темы и превью — в `/usr/share/mintland`, ярлык — в меню приложений, плагин обоев KDE — в `/usr/share/plasma/wallpapers/org.mintland.wallpaper`; исходники нативных интеграций и патчи — в `/usr/share/doc/mintland/native/`. Рабочие файлы (`control.json`, `wall.log`, `wall.pid`, `ready`) — в `~/.cache/mintland/`.

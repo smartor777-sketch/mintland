@@ -25,7 +25,8 @@ import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
-from gi.repository import Gtk, Gdk, GdkPixbuf, GLib
+gi.require_version("Pango", "1.0")
+from gi.repository import Gtk, Gdk, GdkPixbuf, GLib, Pango
 
 HERE = Path(__file__).resolve().parent
 
@@ -355,6 +356,9 @@ UI = {
         "appearance_system": "Как в системе",
         "appearance_light": "Светлый вид",
         "appearance_dark": "Тёмный вид",
+        "font": "Шрифт",
+        "font_tooltip": "Шрифт интерфейса программы",
+        "font_reset": "Системный шрифт",
         "about": "О программе",
         "themes_en": {},
     },
@@ -381,6 +385,9 @@ UI = {
         "appearance_system": "System",
         "appearance_light": "Light view",
         "appearance_dark": "Dark view",
+        "font": "Font",
+        "font_tooltip": "Interface font of the program",
+        "font_reset": "System font",
         "about": "About",
         # Английские названия тем, описания и подписи параметров.
         # Русские лежат в themes.json — он остаётся источником истины.
@@ -504,11 +511,25 @@ def theme_defaults(theme):
     return out
 
 
+def parse_font_desc(font):
+    """Разобрать строку шрифта GTK/Pango, вернуть FontDescription или None."""
+    if not font:
+        return None
+    try:
+        desc = Pango.FontDescription.from_string(str(font))
+        if desc.get_family() and desc.get_size() > 0:
+            return desc
+    except Exception:
+        pass
+    return None
+
+
 def load_state(themes):
     state = {
         "version": 1,
         "theme": themes[0]["id"] if themes else "beach",
         "ui_mode": "system",
+        "font": "",
         "params": {t["id"]: theme_defaults(t) for t in themes},
     }
     try:
@@ -521,6 +542,9 @@ def load_state(themes):
     ui_mode = data.get("ui_mode")
     if ui_mode in ("system", "light", "dark"):
         state["ui_mode"] = ui_mode
+    font = data.get("font")
+    if isinstance(font, str) and font.strip() and parse_font_desc(font.strip()):
+        state["font"] = font.strip()
     saved = data.get("params")
     if isinstance(saved, dict):
         for theme_id, vals in saved.items():
@@ -752,6 +776,7 @@ class Switcher(Gtk.Window):
         self._save_timer = None
         self._busy_until = 0.0
         self._updating = False
+        self._updating_font_btn = False
 
         self.set_default_size(1160, 636)
         self.set_position(Gtk.WindowPosition.CENTER)
@@ -805,6 +830,26 @@ class Switcher(Gtk.Window):
         finally:
             self._applying_appearance = False
 
+    def _font_css(self):
+        """CSS для выбранного в программе шрифта (пусто — системный)."""
+        desc = parse_font_desc(self.state.get("font"))
+        if desc is None:
+            return ""
+        decls = []
+        family = desc.get_family()
+        if family:
+            family = family.replace("\\", "\\\\").replace('"', '\\"')
+            decls.append('font-family: "%s";' % family)
+        size = desc.get_size() / float(Pango.SCALE)
+        if size > 0:
+            size_txt = ("%.2f" % size).rstrip("0").rstrip(".")
+            decls.append("font-size: %spt;" % size_txt)
+        if desc.get_style() in (Pango.Style.ITALIC, Pango.Style.OBLIQUE):
+            decls.append("font-style: italic;")
+        if int(desc.get_weight()) >= 600:
+            decls.append("font-weight: bold;")
+        return "* { " + " ".join(decls) + " }"
+
     def _apply_appearance_inner(self):
         mode = self.state.get("ui_mode", "system")
         settings = Gtk.Settings.get_default()
@@ -856,6 +901,8 @@ class Switcher(Gtk.Window):
                 tab_dot = "alpha(#b88a6a, 0.45)"
                 tab_border = "#b58a6a"
                 tab_fg = "#3a2a1f"
+        font_css = self._font_css()
+        prefix = (font_css + "\n" + cream) if font_css else cream
         css = """
         %s
         .tab-button {
@@ -893,7 +940,7 @@ class Switcher(Gtk.Window):
         .param-label { font-size: 92%%; }
         .value-label { font-feature-settings: "tnum"; }
         .hint { font-size: 85%%; opacity: 0.7; }
-        """ % (cream, tab_border, tab_bg, tab_fg, tab_dot)
+        """ % (prefix, tab_border, tab_bg, tab_fg, tab_dot)
         self._css_provider.load_from_data(css.encode("utf-8"))
 
     def _build_ui(self):
@@ -924,6 +971,21 @@ class Switcher(Gtk.Window):
         self.mode_btn.set_tooltip_text(t(self.lang, "appearance"))
         self.mode_btn.connect("changed", self._on_ui_mode)
         btn_row.pack_start(self.mode_btn, False, False, 0)
+
+        self.font_btn = Gtk.FontButton()
+        self.font_btn.set_use_font(False)
+        self.font_btn.set_use_size(True)
+        self.font_btn.set_title(t(self.lang, "font"))
+        self.font_btn.set_tooltip_text(t(self.lang, "font_tooltip"))
+        self._set_font_button_font(self.state.get("font"))
+        self.font_btn.connect("font-set", self._on_font_set)
+        self.font_btn.connect("notify::font", self._on_font_set)
+        btn_row.pack_start(self.font_btn, False, False, 0)
+
+        self.font_reset_btn = Gtk.Button(label="↺")
+        self.font_reset_btn.set_tooltip_text(t(self.lang, "font_reset"))
+        self.font_reset_btn.connect("clicked", self._on_font_reset)
+        btn_row.pack_start(self.font_reset_btn, False, False, 0)
 
         self.start_btn = Gtk.Button(label=t(self.lang, "layer_on"))
         self.stop_btn = Gtk.Button(label=t(self.lang, "layer_off"))
@@ -1021,6 +1083,7 @@ class Switcher(Gtk.Window):
         self.note_label.get_style_context().add_class("hint")
         outer.pack_start(self.note_label, False, False, 0)
 
+        self._update_font_reset()
         self.show_all()
         # show_all() может сбросить Stack на первую страницу — возвращаем
         # раздел выбранной темы (иначе при старте с «Картой» или «Пиксельной
@@ -1370,6 +1433,48 @@ class Switcher(Gtk.Window):
         self.saved_label.set_text("")
         return False
 
+    def _system_font_string(self):
+        try:
+            name = Gtk.Settings.get_default().get_property("gtk-font-name")
+            if name:
+                return name
+        except Exception:
+            pass
+        return "Sans 10"
+
+    def _set_font_button_font(self, font):
+        self._updating_font_btn = True
+        try:
+            self.font_btn.set_font(font or self._system_font_string())
+        except Exception:
+            pass
+        finally:
+            self._updating_font_btn = False
+
+    def _update_font_reset(self):
+        if hasattr(self, "font_reset_btn"):
+            self.font_reset_btn.set_sensitive(bool(self.state.get("font")))
+
+    def _on_font_set(self, btn, *_args):
+        if getattr(self, "_updating_font_btn", False):
+            return
+        font = btn.get_font()
+        if not font or font == self.state.get("font"):
+            return
+        self.state["font"] = font
+        self._apply_appearance()
+        self._update_font_reset()
+        self._persist_now()
+
+    def _on_font_reset(self, _btn):
+        if not self.state.get("font"):
+            return
+        self.state["font"] = ""
+        self._set_font_button_font("")
+        self._apply_appearance()
+        self._update_font_reset()
+        self._persist_now()
+
     def _on_about(self, _btn):
         dlg = Gtk.AboutDialog(transient_for=self, modal=True)
         dlg.set_program_name("Mintland")
@@ -1390,14 +1495,6 @@ class Switcher(Gtk.Window):
                 dlg.set_logo_icon_name("mintland")
             except Exception:
                 pass
-        provider = Gtk.CssProvider()
-        try:
-            provider.load_from_data(b"label { font-size: 115%; } button { font-size: 110%; }")
-            Gtk.StyleContext.add_provider_for_screen(
-                Gdk.Screen.get_default(), provider,
-                Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
-        except Exception:
-            provider = None
         # В светлом режиме при системной тёмной теме форсируем читаемый вид.
         extra = None
         if self.state.get("ui_mode") == "light":
@@ -1418,11 +1515,6 @@ class Switcher(Gtk.Window):
             except Exception:
                 extra = None
         dlg.run()
-        try:
-            if provider:
-                Gtk.StyleContext.remove_provider_for_screen(Gdk.Screen.get_default(), provider)
-        except Exception:
-            pass
         try:
             if extra:
                 Gtk.StyleContext.remove_provider_for_screen(Gdk.Screen.get_default(), extra)
@@ -1474,6 +1566,11 @@ class Switcher(Gtk.Window):
         self.theme_title.set_text(t(self.lang, "themes"))
         self.note_label.set_text(t(self.lang, "note"))
         self.lang_btn.set_tooltip_text(t(self.lang, "language"))
+        if hasattr(self, "font_btn"):
+            self.font_btn.set_title(t(self.lang, "font"))
+            self.font_btn.set_tooltip_text(t(self.lang, "font_tooltip"))
+        if hasattr(self, "font_reset_btn"):
+            self.font_reset_btn.set_tooltip_text(t(self.lang, "font_reset"))
         # Режим вида интерфейса.
         if hasattr(self, "mode_btn"):
             cur = self.mode_btn.get_active_id() or self.state.get("ui_mode", "system")
