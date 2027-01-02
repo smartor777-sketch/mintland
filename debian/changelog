@@ -1,3 +1,27 @@
+mintland (0.13.0) unstable; urgency=medium
+
+  * Wayland fractional/mixed scaling: layers keep using GDK's integer
+    scale factor for the WebKit/icon/button protocol (it matches WebKit DPR),
+    while XWayland-rooted workareas (_GTK_WORKAREAS_D0) are converted from
+    XWayland's global scale (max GDK scale) to each layer's protocol space.
+    Fixes panel-aware workarea/button position on monitors whose GDK scale is
+    smaller than another monitor's (e.g. 100% + 200%) and supports fractional
+    monitor scales (125%, 150%) with mixed scales.
+  * Switcher monitor labels on Wayland: physical mode resolution and system
+    scale are read from Muffin DisplayConfig instead of xrandr under
+    XWayland (which reports scaled coordinates). Labels show e.g.
+    "eDP-1 · 1920×1080 · 125%".
+  * Verified live on Cinnamon Wayland using Muffin DisplayConfig with:
+    eDP-1 125% + HDMI-1 200%; eDP-1 125% + HDMI-1 100%; eDP-1 150% + HDMI-1
+    100%. On each configuration: separate layers/scenes/icons with matching
+    clouds, panel-aware Pixel room buttons on both monitors, correct OVERLAY
+    rectangles, per-monitor auto-pause (window moved between monitors flips
+    pause[m0]/pause[m1]), overlay hiding when a window covers/pauses the
+    monitor, and correct switcher labels. Original 100%/100% config restored
+    and checked.
+
+ -- Alex <smartor777@gmail.com>  Sat, 02 Jan 2027 14:05:00 +0300
+
 mintland (0.12.0) unstable; urgency=medium
 
   * Wayland multi-monitor: ThemeHost creates one layer-shell GtkWindow and

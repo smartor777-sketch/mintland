@@ -42,6 +42,9 @@ class WaylandPlatform(Platform):
         super().__init__(desktop or WaylandNemoDesktop())
         self._layer_shell = None
         self._button_overlays = {}
+        # Масштаб, в котором XWayland отдаёт координаты корня/свойств
+        # (обычно максимальный целочисленный scale среди мониторов).
+        self._xwayland_scale = 1
 
     def prepare_window(self, host):
         """Настроить окно как wlr-layer-shell поверхность (до show_all)."""
@@ -83,6 +86,21 @@ class WaylandPlatform(Platform):
     def configure_geometry(self, host, monitor, geom):
         # Размер задаёт композитор по якорям; move() на Wayland не работает.
         host.scale = max(1, int(monitor.get_scale_factor())) if monitor else 1
+        try:
+            import gi
+            gi.require_version("Gdk", "3.0")
+            from gi.repository import Gdk
+            display = Gdk.Display.get_default()
+            if display is not None:
+                scales = []
+                for i in range(display.get_n_monitors()):
+                    gm = display.get_monitor(i)
+                    if gm is not None:
+                        scales.append(max(1, int(gm.get_scale_factor())))
+                if scales:
+                    self._xwayland_scale = max(scales)
+        except Exception:
+            pass
         try:
             host._log("wayland layer %d: scale=%s geom=%s" % (
                 getattr(host, "index", 0), host.scale,
@@ -146,34 +164,25 @@ class WaylandPlatform(Platform):
                     candidates.append(rect)
 
         # 2. _GTK_WORKAREAS_D0 из XWayland/Muffin: по монитору на пару.
-        #    Координаты там могут быть как логическими, так и физическими;
-        #    пробуем оба варианта и выбираем тот, что лучше ложится на монитор.
+        #    XWayland хранит их в своём глобальном масштабе (максимальный
+        #    целочисленный scale среди мониторов), а слой работает в
+        #    логических пикселях монитора × host.scale. Пересчитываем.
         try:
             from . import x11lib
             wss = x11lib.get_workareas()
         except Exception:
             wss = []
-        if wss:
-            order = []
-            idx = getattr(host, "index", 0)
-            if 0 <= idx < len(wss):
-                order.append(wss[idx])
-            order.extend(wa for a, wa in enumerate(wss)
-                         if a != idx)
-            for wa in order:
-                for factor in (s, 1):
-                    rect = clip((int(round(wa[0] * factor)),
-                                 int(round(wa[1] * factor)),
-                                 int(round(wa[2] * factor)),
-                                 int(round(wa[3] * factor))))
-                    if rect:
-                        candidates.append(rect)
-                # достаточно первого подходящего по порядку монитора
-                if g is not None:
-                    for factor in (1, s):
-                        if (abs(wa[0] - (g.x if factor == 1 else g.x * s)) <= 2
-                                and abs(wa[1] - (g.y if factor == 1 else g.y * s)) <= 2):
-                            break
+        idx = getattr(host, "index", 0)
+        if wss and 0 <= idx < len(wss):
+            wa = wss[idx]
+            xscale = self._xwayland_scale or 1
+            factor = float(s) / float(xscale)
+            rect = clip((int(round(wa[0] * factor)),
+                         int(round(wa[1] * factor)),
+                         int(round(wa[2] * factor)),
+                         int(round(wa[3] * factor))))
+            if rect:
+                candidates.append(rect)
 
         if candidates:
             valid = [r for r in candidates if score(r) is not None]

@@ -26,7 +26,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
 gi.require_version("Pango", "1.0")
-from gi.repository import Gtk, Gdk, GdkPixbuf, GLib, Pango
+from gi.repository import Gtk, Gdk, GdkPixbuf, Gio, GLib, Pango
 
 HERE = Path(__file__).resolve().parent
 
@@ -603,6 +603,41 @@ def write_control(state, theme_id, themes, lang=None):
 MONITOR_SCALE_OPTIONS = (1.0, 1.25, 1.5, 1.75, 2.0)
 
 
+def _muffin_display_monitors():
+    """Логические мониторы Muffin: {(x, y): {name, pw, ph, scale}}."""
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        res = bus.call_sync(
+            "org.cinnamon.Muffin.DisplayConfig",
+            "/org/cinnamon/Muffin/DisplayConfig",
+            "org.cinnamon.Muffin.DisplayConfig",
+            "GetCurrentState", None,
+            GLib.VariantType.new(
+                "(ua((ssss)a(siiddada{sv})a{sv})"
+                "a(iiduba(ssss)a{sv})a{sv})"),
+            Gio.DBusCallFlags.NONE, 500, None)
+        _serial, monitors, logical, _props = res.unpack()
+        current = {}
+        for spec, modes, _mprops in monitors:
+            for mode in modes:
+                if isinstance(mode[-1], dict) and mode[-1].get("is-current"):
+                    current[spec[0]] = (mode[1], mode[2])
+                    break
+        result = {}
+        for lm in logical:
+            x, y, scale, _transform, _primary, mons, _lmprops = lm
+            if not mons:
+                continue
+            conn = mons[0][0]
+            pw, ph = current.get(conn, (0, 0))
+            result[(x, y)] = {
+                "name": conn, "pw": pw, "ph": ph, "scale": scale,
+            }
+        return result
+    except Exception:
+        return {}
+
+
 def detect_monitors_for_ui():
     """Мониторы в порядке Gdk с именами разъёмов из xrandr (если есть)."""
     monitors = []
@@ -659,7 +694,19 @@ def detect_monitors_for_ui():
             match = xrandr[i]
         if match is not None:
             mon["name"] = match["name"]
-            mon["w"], mon["h"] = match["w"], match["h"]
+    # На Wayland физическое разрешение и системный масштаб монитора знает
+    # Muffin DisplayConfig (xrandr под XWayland даёт не физические пиксели).
+    dc = _muffin_display_monitors()
+    for mon in monitors:
+        info = dc.get((mon["x"], mon["y"]))
+        if not info:
+            continue
+        if info.get("name") and not mon.get("name"):
+            mon["name"] = info["name"]
+        if info.get("pw") and info.get("ph"):
+            mon["w"], mon["h"] = info["pw"], info["ph"]
+        if info.get("scale"):
+            mon["system_scale"] = info["scale"]
     return monitors
 
 
@@ -1214,7 +1261,14 @@ class Switcher(Gtk.Window):
     def _monitor_label(self, idx):
         mon = self.monitors[idx]
         name = mon.get("name") or (t(self.lang, "monitor_name") % (idx + 1))
-        return "%s · %d×%d" % (name, mon.get("w", 0), mon.get("h", 0))
+        label = "%s · %d×%d" % (name, mon.get("w", 0), mon.get("h", 0))
+        scale = mon.get("system_scale")
+        try:
+            if scale and abs(float(scale) - 1.0) > 0.01:
+                label += " · %d%%" % int(round(float(scale) * 100))
+        except (TypeError, ValueError):
+            pass
+        return label
 
     def _on_monitor_scale(self, combo, idx):
         if self._updating:

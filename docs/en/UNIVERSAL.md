@@ -349,3 +349,35 @@ HDMI-1, logically 1920×1080):
 Limitations: Wayland fractional scaling (125%/150%) and monitors with
 different integer scales were not tested separately; monitor hotplug still
 needs a layer restart; the KDE plugin still uses the primary monitor.
+
+
+## 12. Wayland: fractional and mixed scaling (02.01.2027, v0.13.0)
+
+On Wayland GTK3/WebKit use the integer `Gdk.Monitor.get_scale_factor()` (for
+125% and 150% GDK reports 2), and that remains the protocol scale for
+`icons`/`workarea`/buttons. But XWayland stores `_GTK_WORKAREAS_D0` in its own
+global scale — the maximum integer scale among monitors. `WaylandPlatform.
+workarea()` therefore converts the workarea from XWayland coordinates into the
+layer's coordinates (`scale / xwayland_scale`), so the Pixel room button again
+respects the panel on a monitor whose scale is below the global one (e.g. 100%
+next to 200%). Switcher monitor labels on Wayland take the physical resolution
+and system scale from `org.cinnamon.Muffin.DisplayConfig.GetCurrentState`
+instead of `xrandr` under XWayland (where coordinates are scaled).
+
+Verified live on Cinnamon Wayland (Muffin DisplayConfig temporary method; the
+original 100%/100% configuration was restored):
+
+- **eDP-1 125% + HDMI-1 200%**: GDK scale 2 on both, logical sizes 1536×864
+  and 960×540; scene and icons on both monitors; Pixel room buttons: eDP
+  above the panel (`y=744` logical, protocol `y=1488`), HDMI at the edge
+  (`y=500` logical); OVERLAY rectangles `[1164,744,356,64]` and
+  `[2310,500,178,32]`.
+- **eDP-1 125% + HDMI-1 100%**: GDK scale 2 and 1; XWayland uses global scale
+  2, HDMI layer scale 1; HDMI workarea is converted correctly, buttons above
+  the panel on eDP and at the edge on HDMI; switcher labels: “eDP-1 ·
+  1920×1080 · 125%”, “HDMI-1 · 1920×1080”.
+- **eDP-1 150% + HDMI-1 100%**: eDP logical 1280×720; button above the panel
+  (`overlay (1001,620,267,48)`); label “eDP-1 · 1920×1080 · 150%”.
+- **Mixed 100% + 200%** (eDP-1 scale 1, HDMI-1 scale 2): auto-pause flips
+  between `pause[m0]`/`pause[m1]` when moving a window; OVERLAY buttons exist
+  on both monitors and are hidden under a window or while paused.
