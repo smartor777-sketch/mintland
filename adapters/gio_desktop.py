@@ -246,9 +246,14 @@ class GioDesktopIcons:
                 idx = int(monitor)
             except (TypeError, ValueError):
                 idx = 0
+            if not monitors:
+                return 0, 0
             if 0 <= idx < len(monitors):
                 return monitors[idx][0], monitors[idx][1]
-            return 0, 0
+            # Иконка осталась на отключённом мониторе. Nemo с
+            # show-orphaned-desktop-icons=false её не рисует; не показываем
+            # и призрачный прямоугольник на первом мониторе.
+            return None
 
         rects = []
         files = []
@@ -261,12 +266,18 @@ class GioDesktopIcons:
         attr = "metadata::%s-icon-position" % self.prefix
         for path, x, y, mon in sorted(
                 gio_icon_metadata(files, attr=attr), key=lambda e: e[0]):
-            ox, oy = offset(mon)
+            off = offset(mon)
+            if off is None:
+                continue
+            ox, oy = off
             gx, gy = x + ox, y + oy
             rects.append([gx, gy, gx + grid_w, gy + grid_h])
         for v in virtual_icons_from_metadata(
                 self.metadata_path, prefix=self.prefix):
-            ox, oy = offset(v.get("monitor", 0))
+            off = offset(v.get("monitor", 0))
+            if off is None:
+                continue
+            ox, oy = off
             gx, gy = v["x"] + ox, v["y"] + oy
             rects.append([gx, gy, gx + grid_w, gy + grid_h])
         return rects

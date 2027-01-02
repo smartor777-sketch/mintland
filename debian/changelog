@@ -1,3 +1,14 @@
+mintland (0.16.1) unstable; urgency=medium
+
+  * Hotplug/orphaned desktop icons: after a monitor is disconnected, icons
+    whose Nemo/Caja metadata still points to the missing monitor (e.g. an
+    icon moved to a second monitor) are now skipped by the icon provider
+    instead of being treated as monitor 0 icons. This removes ghost icon
+    effects (scene/front layer) on the remaining monitor while Nemo hides
+    such orphaned icons.
+
+ -- Alex <smartor777@gmail.com>  Sat, 02 Jan 2027 15:45:00 +0300
+
 mintland (0.16.0) unstable; urgency=medium
 
   * Front click-through layer: optional per-monitor transparent layer above
