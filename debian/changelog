@@ -1,3 +1,28 @@
+mintland (0.12.0) unstable; urgency=medium
+
+  * Wayland multi-monitor: ThemeHost creates one layer-shell GtkWindow and
+    WebView per monitor on Wayland too (same Layer model as X11). Each layer
+    is bound to its Gdk monitor via gtk-layer-shell set_monitor(), uses its
+    own scale/geometry, icons are filtered/translated per monitor, and
+    workarea/auto-pause are evaluated per monitor. The ready marker is
+    written only after all monitor layers are mapped.
+  * Wayland workarea: Gdk.Monitor.get_workarea() does not subtract Cinnamon
+    panels, so read per-monitor areas from _GTK_WORKAREAS_D0 (with physical/
+    logical matching) and keep Gdk as fallback. Pixel room buttons on the
+    panel-equipped monitor now stay above the panel.
+  * Wayland icons button: per-monitor transparent OVERLAY surfaces are
+    created for each monitor's button rectangle. They are hidden while the
+    monitor layer is paused (maximized/fullscreen window) or when a normal
+    window overlaps the button, and restored when the desktop is free.
+  * Verified live on Cinnamon Wayland with two monitors: separate scenes
+    and icons with matching clouds on both monitors; per-monitor auto-pause
+    (maximized window on one monitor sets pause[mN]=1 only for that monitor);
+    live per-monitor layer scale; pixelroom button overlays on both monitors
+    with left button above the panel; hiding/showing Nemo icons on both
+    monitors; X11 regression checked on the same machine.
+
+ -- Alex <smartor777@gmail.com>  Sat, 02 Jan 2027 13:45:00 +0300
+
 mintland (0.11.0) unstable; urgency=medium
 
   * X11 multi-monitor icons: Nemo/Caja store each icon position relative to

@@ -309,3 +309,43 @@ scaled (it has its own size calculation). Themes
 with `dpr` up to 2, so the enlarged scene stays crisp. Verified on live X11:
 on HDMI-1 at 200% the Old map scene is enlarged and icon islands match; when
 switching to Pixel room zoom returns to 1, and switching back restores 2.
+
+
+## 11. Wayland: multiple monitors (02.01.2027, v0.12.0)
+
+`ThemeHost` now creates one `Layer` per monitor for the Wayland backend too:
+a separate `Gtk.Window` + `WebView` bound to its Gdk monitor through
+`gtk-layer-shell set_monitor()`, with its own `scale`, icons, workarea,
+auto-pause and layer scale. `run/ready` is written only after all layers are
+mapped. On Wayland the show/hide icons button gets a separate transparent
+OVERLAY surface per monitor; it is hidden while the layer is paused or a
+normal window overlaps the button, and restored when the desktop is free.
+
+Wayland workarea: `Gdk.Monitor.get_workarea()` returns the whole monitor on
+Cinnamon without subtracting the panel, so the adapter reads per-monitor
+workareas from the XWayland root property `_GTK_WORKAREAS_D0`
+(`adapters/x11lib.py: get_workareas()`), matches logical/physical coordinates
+and falls back to Gdk.
+
+Verified live on Cinnamon Wayland with two monitors (eDP-1 1920×1080 +
+HDMI-1, logically 1920×1080):
+
+- two `mintland-wall` layers with separate scenes; on both monitors Nemo icons
+  and the theme's clouds around them are visible;
+- live layer scale change on the second monitor (zoom 200% → 100%) redraws the
+  scene at the new scale;
+- per-monitor auto-pause: a maximized window on monitor 0 sets
+  `pause[m0]=1` (monitor 1 keeps animating), after moving it to monitor 1
+  `pause[m1]=1` and `pause[m0]=0`;
+- Pixel room: buttons on both monitors; on the panel-equipped monitor the
+  button stays above the panel (`y=940` at height 1080), on the other at the
+  bottom edge (`y=980`); OVERLAY surfaces are created with correct global
+  rectangles (`[1455,940,445,80]` and `[3375,980,445,80]`) and hidden when a
+  normal window overlaps the button;
+- hiding/showing Nemo icons through `org.Cinnamon.Eval` works on both
+  monitors;
+- X11 regression checked on the same machine (two layers, icons, scale).
+
+Limitations: Wayland fractional scaling (125%/150%) and monitors with
+different integer scales were not tested separately; monitor hotplug still
+needs a layer restart; the KDE plugin still uses the primary monitor.

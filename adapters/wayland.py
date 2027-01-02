@@ -41,9 +41,7 @@ class WaylandPlatform(Platform):
     def __init__(self, desktop=None):
         super().__init__(desktop or WaylandNemoDesktop())
         self._layer_shell = None
-        self._button_overlay = None
-        self._button_overlay_rect = None
-        self._button_css = None
+        self._button_overlays = {}
 
     def prepare_window(self, host):
         """Настроить окно как wlr-layer-shell поверхность (до show_all)."""
@@ -60,11 +58,14 @@ class WaylandPlatform(Platform):
             raise RuntimeError(
                 "Wayland: композитор не поддерживает wlr-layer-shell "
                 "(нужен Muffin 6.7.5+ с Cinnamon 6.8+)")
-        import gi
-        gi.require_version("Gdk", "3.0")
-        from gi.repository import Gdk
-        display = Gdk.Display.get_default()
-        monitor = display.get_primary_monitor() or display.get_monitor(0)
+        monitor = host._gdk_monitor()
+        if monitor is None:
+            import gi
+            gi.require_version("Gdk", "3.0")
+            from gi.repository import Gdk
+            display = Gdk.Display.get_default()
+            if display is not None:
+                monitor = display.get_primary_monitor() or display.get_monitor(0)
         ls.init_for_window(host.win)
         ls.set_layer(host.win, layershell.LAYER_BOTTOM)
         ls.set_namespace(host.win, "mintland-wall")
@@ -76,11 +77,19 @@ class WaylandPlatform(Platform):
         if monitor is not None:
             ls.set_monitor(host.win, monitor)
         self._layer_shell = ls
-        host._log("layer=bottom namespace=mintland-wall")
+        host._log("layer=bottom namespace=mintland-wall monitor=%s" %
+                  getattr(host, "index", 0))
 
     def configure_geometry(self, host, monitor, geom):
         # Размер задаёт композитор по якорям; move() на Wayland не работает.
         host.scale = max(1, int(monitor.get_scale_factor())) if monitor else 1
+        try:
+            host._log("wayland layer %d: scale=%s geom=%s" % (
+                getattr(host, "index", 0), host.scale,
+                "?" if geom is None else "%dx%d+%d+%d" % (
+                    geom.width, geom.height, geom.x, geom.y)))
+        except Exception:
+            pass
 
     def after_show_post_events(self, host, gdkwin):
         host._set_layer_input()
@@ -94,36 +103,89 @@ class WaylandPlatform(Platform):
         return (g.x * s, g.y * s, g.width * s, g.height * s)
 
     def workarea(self, host):
+        """Рабочая область монитора слоя в физ. пикселях окна."""
         mon = host.monitor_rect()
+        m = host._gdk_monitor()
         if not mon:
             return None
         mx, my, mw, mh = mon
-        l, t, w, h = mx, my, mw, mh
-        m = host._gdk_monitor()
+        s = host.scale or 1
+        g = m.get_geometry() if m is not None else None
+
+        def clip(cand):
+            if not cand:
+                return None
+            l, t, w, h = cand
+            x1 = max(mx, l)
+            y1 = max(my, t)
+            x2 = min(mx + mw, l + w)
+            y2 = min(my + mh, t + h)
+            if x2 <= x1 or y2 <= y1:
+                return None
+            return (x1, y1, x2 - x1, y2 - y1)
+
+        def score(rect):
+            # Меньше площадь — панель/док отняли место; штрафуем выход за монитор.
+            if rect is None:
+                return None
+            x, y, w, h = rect
+            outside = (max(0, mx - x) + max(0, x + w - (mx + mw)) +
+                       max(0, my - y) + max(0, y + h - (my + mh)))
+            return (outside, w * h)
+
+        candidates = []
+        # 1. Gdk workarea (на Cinnamon Wayland часто равна всему монитору).
         if m is not None:
-            wa = m.get_workarea()
-            s = host.scale or 1
-            if wa.width > 0 and wa.height > 0:
-                l, t, w, h = wa.x * s, wa.y * s, wa.width * s, wa.height * s
-        # На Cinnamon Gdk workarea часто равна всему экрану (панель не
-        # вычитается), а _NET_WORKAREA от Muffin — уже без панели.
-        # Берём её, только если размеры похожи на физические пиксели монитора
-        # (XWayland при другом масштабе может вернуть логические).
-        from . import x11lib
-        wa = x11lib.get_workarea()
-        if wa is not None:
-            ww, wh = wa[2], wa[3]
-            if (ww > 0 and wh > 0
-                    and ww >= mw * 0.8 and ww <= mw * 1.05
-                    and wh >= mh * 0.5 and wh <= mh * 1.05):
-                l, t, w, h = wa
-        x1 = max(mx, l)
-        y1 = max(my, t)
-        x2 = min(mx + mw, l + w)
-        y2 = min(my + mh, t + h)
-        if x2 <= x1 or y2 <= y1:
-            return [0, 0, mw, mh]
-        return [x1 - mx, y1 - my, x2 - x1, y2 - y1]
+            gwa = m.get_workarea()
+            if gwa.width > 0 and gwa.height > 0:
+                rect = clip((int(round(gwa.x * s)),
+                             int(round(gwa.y * s)),
+                             int(round(gwa.width * s)),
+                             int(round(gwa.height * s))))
+                if rect:
+                    candidates.append(rect)
+
+        # 2. _GTK_WORKAREAS_D0 из XWayland/Muffin: по монитору на пару.
+        #    Координаты там могут быть как логическими, так и физическими;
+        #    пробуем оба варианта и выбираем тот, что лучше ложится на монитор.
+        try:
+            from . import x11lib
+            wss = x11lib.get_workareas()
+        except Exception:
+            wss = []
+        if wss:
+            order = []
+            idx = getattr(host, "index", 0)
+            if 0 <= idx < len(wss):
+                order.append(wss[idx])
+            order.extend(wa for a, wa in enumerate(wss)
+                         if a != idx)
+            for wa in order:
+                for factor in (s, 1):
+                    rect = clip((int(round(wa[0] * factor)),
+                                 int(round(wa[1] * factor)),
+                                 int(round(wa[2] * factor)),
+                                 int(round(wa[3] * factor))))
+                    if rect:
+                        candidates.append(rect)
+                # достаточно первого подходящего по порядку монитора
+                if g is not None:
+                    for factor in (1, s):
+                        if (abs(wa[0] - (g.x if factor == 1 else g.x * s)) <= 2
+                                and abs(wa[1] - (g.y if factor == 1 else g.y * s)) <= 2):
+                            break
+
+        if candidates:
+            valid = [r for r in candidates if score(r) is not None]
+            if valid:
+                # сначала без выхода за монитор, затем минимальная площадь
+                # (панель учитывается); full-monitor остаётся запасным.
+                best = min(valid, key=lambda r: (
+                    0 if score(r)[0] == 0 else 1, score(r)[1]))
+                x, y, w, h = best
+                return [x - mx, y - my, w, h]
+
+        return [0, 0, mw, mh]
 
     @staticmethod
     def _list_windows():
@@ -241,38 +303,97 @@ class WaylandPlatform(Platform):
     def restore_icons(self, host):
         return self._set_nemo_visible(True)
 
-    def _destroy_button_overlay(self):
-        if self._button_overlay is not None:
-            try:
-                self._button_overlay.destroy()
-            except Exception:
-                pass
-            self._button_overlay = None
-            self._button_overlay_rect = None
+    def _destroy_button_overlay(self, index=None):
+        if index is None:
+            indices = list(self._button_overlays.keys())
+        else:
+            indices = [index]
+        for idx in indices:
+            item = self._button_overlays.pop(idx, None)
+            if not item:
+                continue
+            win = item.get("win")
+            if win is not None:
+                try:
+                    win.destroy()
+                except Exception:
+                    pass
 
     def apply_desktop_input(self, host):
-        layers = list(getattr(host, "layers", None) or [])
-        if layers:
-            self._update_button_overlay(layers[0])
-        else:
-            self._update_button_overlay(host)
+        layers = list(getattr(host, "layers", None) or [host])
+        active = set()
+        windows = None
+        for layer in layers:
+            idx = getattr(layer, "index", 0)
+            active.add(idx)
+            if (getattr(layer, "button_rect", None) is not None
+                    and not getattr(layer, "paused", False)):
+                if windows is None:
+                    windows = self._list_windows()
+                self._update_button_overlay(layer, idx, windows)
+            else:
+                self._destroy_button_overlay(idx)
+        for idx in list(self._button_overlays.keys()):
+            if idx not in active:
+                self._destroy_button_overlay(idx)
 
-    def _update_button_overlay(self, host):
-        if host.button_rect is None or self._layer_shell is None:
-            self._destroy_button_overlay()
+    @staticmethod
+    def _rect_overlaps(a, b, pad=0):
+        return (a[0] < b[0] + b[2] + pad and a[0] + a[2] + pad > b[0] and
+                a[1] < b[1] + b[3] + pad and a[1] + a[3] + pad > b[1])
+
+    def _overlay_covered(self, layer, rect_global, windows):
+        """Перекрывает ли кнопку обычное окно на этом мониторе."""
+        skip_types = {1, 2, 6, 9, 10, 11, 12, 15}
+        for win in windows or []:
+            if win.get("hidden") or win.get("mapped") is False:
+                continue
+            try:
+                wtype = int(win.get("window-type", 0))
+            except (TypeError, ValueError):
+                wtype = 0
+            if wtype in skip_types:
+                continue
+            fr = win.get("frame-rect")
+            if not isinstance(fr, (list, tuple)) or len(fr) < 4:
+                continue
+            if self._rect_overlaps(rect_global, fr[:4]):
+                return True
+        return False
+
+    def _update_button_overlay(self, layer, index=None, windows=None):
+        if index is None:
+            index = getattr(layer, "index", 0)
+        if (getattr(layer, "button_rect", None) is None or
+                getattr(layer, "paused", False) or self._layer_shell is None):
+            self._destroy_button_overlay(index)
             return
         try:
-            l, t, r, b = [int(v) for v in host.button_rect]
-            s = host.scale or 1
+            l, t, r, b = [int(v) for v in layer.button_rect]
+            s = getattr(layer, "scale", 1) or 1
             lx = max(0, int(round(l / s)))
             ty = max(0, int(round(t / s)))
             w = max(1, int(round((r - l) / s)))
             h = max(1, int(round((b - t) / s)))
             rect = (lx, ty, w, h)
-            if (self._button_overlay is not None
-                    and self._button_overlay_rect == rect):
+            # Глобальный логический прямоугольник кнопки на мониторе.
+            monitor = None
+            get_mon = getattr(layer, "_gdk_monitor", None)
+            if get_mon is not None:
+                monitor = get_mon()
+            if monitor is not None:
+                gm = monitor.get_geometry()
+                rect_global = (gm.x + lx, gm.y + ty, w, h)
+            else:
+                rect_global = rect
+            if self._overlay_covered(layer, rect_global, windows):
+                self._destroy_button_overlay(index)
                 return
-            self._destroy_button_overlay()
+            existing = self._button_overlays.get(index)
+            if (existing is not None and existing.get("rect") == rect
+                    and existing.get("layer") is layer):
+                return
+            self._destroy_button_overlay(index)
 
             import gi
             gi.require_version("Gtk", "3.0")
@@ -312,7 +433,6 @@ class WaylandPlatform(Platform):
             ls.set_anchor(win, layershell.EDGE_BOTTOM, False)
             ls.set_margin(win, layershell.EDGE_LEFT, lx)
             ls.set_margin(win, layershell.EDGE_TOP, ty)
-            monitor = host._gdk_monitor()
             if monitor is not None:
                 ls.set_monitor(win, monitor)
 
@@ -331,7 +451,11 @@ class WaylandPlatform(Platform):
             def on_press(_widget, event):
                 try:
                     if event.button == 1:
-                        host._toggle_icons()
+                        toggle = getattr(layer, "_toggle_icons", None)
+                        if toggle is not None:
+                            toggle()
+                        else:
+                            layer._toggle_icons()
                         return True
                 except Exception:
                     pass
@@ -347,12 +471,18 @@ class WaylandPlatform(Platform):
                         Gdk.Display.get_default(), "pointer"))
                 except Exception:
                     pass
-            self._button_overlay = win
-            self._button_overlay_rect = rect
-            self._button_css = css
-            host._log("button overlay: %s" % (rect,))
+            self._button_overlays[index] = {
+                "win": win, "rect": rect, "css": css, "layer": layer,
+            }
+            try:
+                layer._log("button overlay[%d]: %s" % (index, rect))
+            except Exception:
+                pass
         except Exception as e:
-            host._log("button-overlay: %s" % e)
+            try:
+                layer._log("button-overlay[%d]: %s" % (index, e))
+            except Exception:
+                pass
 
     def cleanup(self):
         self._destroy_button_overlay()

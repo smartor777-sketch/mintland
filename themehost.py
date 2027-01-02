@@ -268,6 +268,7 @@ class Layer:
         self.scale = 1          # физ. пиксели на логический пиксель GDK
         self.zoom = 1.0         # пользовательский масштаб слоя для монитора
         self.ready = False
+        self.mapped = False
         self.paused = False
         self.button_rect = None
         self.last_icons = None
@@ -337,6 +338,7 @@ class ThemeHost:
         # общие для всех мониторов, поэтому состояние скрытия одно.
         self.icons_hidden = False
         self.monitor_scales = []
+        self._layers_built = False
         self._cleaned = False
         # Язык подписей темы: из control.json (его пишет switcher.py),
         # иначе — сохранённый выбор в ~/.config/mintland/lang или системная
@@ -446,14 +448,10 @@ class ThemeHost:
                 m = display.get_monitor(i)
                 if m is not None:
                     all_monitors.append(m)
-            if self.backend == "x11":
-                # На X11 — отдельный слой на каждый монитор (RandR/Xinerama).
-                monitors = list(all_monitors)
-            else:
-                # Wayland-бэкенд пока создаёт один слой на основном мониторе.
-                pm = display.get_primary_monitor() or display.get_monitor(0)
-                if pm is not None:
-                    monitors.append(pm)
+            # На X11 (RandR/Xinerama) и Wayland — отдельный слой-поверхность
+            # на каждый монитор. На Wayland окно привязывается к output
+            # через gtk-layer-shell set_monitor().
+            monitors = list(all_monitors)
         if not monitors:
             monitors = [None]
 
@@ -475,6 +473,7 @@ class ThemeHost:
             layer.zoom = self._scale_for_index(idx)
             self.layers.append(layer)
             self._create_layer_window(layer, rgba_visual)
+        self._layers_built = True
 
         while Gtk.events_pending():
             Gtk.main_iteration()
@@ -534,21 +533,32 @@ class ThemeHost:
         else:
             self._log("layer %d: monitor unknown" % layer.index)
 
-        layer.win.connect("map-event", self._on_map_event)
+        layer.win.connect(
+            "map-event", lambda *_a, l=layer: self._on_map_event(l, *_a))
         layer.win.show_all()
         gdkwin = layer.win.get_window()
         self.platform.after_show_pre_events(layer, gdkwin)
 
-    def _on_map_event(self, *_args):
-        """Отметить готовность слоя (run/ready) для wall-on.sh."""
-        if not self._ready_written:
-            self._ready_written = True
-            try:
-                RUNTIME.mkdir(parents=True, exist_ok=True)
-                (RUNTIME / "ready").write_text(
-                    self.backend or "1", encoding="utf-8")
-            except Exception as e:
-                self._log("ready: %s" % e)
+    def _on_map_event(self, layer, *_args):
+        """Отметить готовность слоя (run/ready) для wall-on.sh.
+
+        Пишем маркер только когда замаплены все слои-мониторы, иначе на
+        Wayland wall-on.sh перезапустит Nemo до появления части поверхностей.
+        """
+        if layer is not None:
+            layer.mapped = True
+        if self._ready_written:
+            return False
+        if (not self._layers_built or not self.layers or
+                not all(getattr(l, "mapped", False) for l in self.layers)):
+            return False
+        self._ready_written = True
+        try:
+            RUNTIME.mkdir(parents=True, exist_ok=True)
+            (RUNTIME / "ready").write_text(
+                self.backend or "1", encoding="utf-8")
+        except Exception as e:
+            self._log("ready: %s" % e)
         return False
 
     def _gdk_monitor(self):
@@ -1031,12 +1041,14 @@ class ThemeHost:
             results = [results]
         if not isinstance(results, list):
             return
+        changed = False
         for layer, should in zip(self.layers, results):
             if not layer.ready:
                 continue
             should = bool(should)
             if should != layer.paused:
                 layer.paused = should
+                changed = True
                 if len(self.layers) > 1:
                     self._log("pause[m%d]=%s" % (
                         layer.index, "1" if should else "0"))
@@ -1044,6 +1056,15 @@ class ThemeHost:
                     self._log("pause=%s" % ("1" if should else "0"))
                 self.send(json.dumps({"t": "pause", "v": should},
                                      separators=(",", ":")), layer)
+        if (changed or
+                getattr(self.platform, "backend", "") == "wayland"):
+            # На Wayland прозрачная кнопка-OVERLAY не должна висеть поверх
+            # обычных окон на этом мониторе; проверяем это и при каждом
+            # опросе паузы, чтобы кнопка возвращалась после сворачивания окна.
+            try:
+                self._apply_button_shapes()
+            except Exception:
+                pass
 
     def _should_pause(self, layer) -> bool:
         if self.platform is None:

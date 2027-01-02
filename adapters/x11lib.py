@@ -305,6 +305,25 @@ class X11Connection:
                     int(values[2]), int(values[3]))
         return None
 
+    def workareas(self):
+        """Рабочие области всех мониторов: список (x, y, w, h).
+
+        GDK пишет их в _GTK_WORKAREAS_D0 (по 4 CARDINAL на монитор);
+        fallback — одиночная _NET_WORKAREA.
+        """
+        _fmt, values = self._prop(self.root, "_GTK_WORKAREAS_D0",
+                                  XA_CARDINAL)
+        result = []
+        if values:
+            for i in range(0, len(values) - 3, 4):
+                x, y, w, h = [int(v) for v in values[i:i + 4]]
+                if w > 0 and h > 0:
+                    result.append((x, y, w, h))
+        if result:
+            return result
+        wa = self.workarea()
+        return [wa] if wa else []
+
     def set_root_property(self, name, value=b"1"):
         """Записать строковое свойство на корневое окно."""
         atom = self.atom(name)
@@ -407,6 +426,14 @@ def get_workarea():
             return c.workarea()
     except Exception:
         return None
+
+
+def get_workareas():
+    try:
+        with X11Connection() as c:
+            return c.workareas()
+    except Exception:
+        return []
 
 
 def find_window_by_class(class_tokens):
