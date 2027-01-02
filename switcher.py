@@ -439,7 +439,7 @@ UI = {
         "tray_quit": "Выход",
         "about": "О программе",
         "about_comments": (
-            "Живые обои для Linux Mint Cinnamon (X11 и Wayland)\n\n"
+            "Живые обои для Linux-десктопов (Debian, Ubuntu, Linux Mint; X11 и Wayland)\n\n"
             "• Шесть анимированных тем: Пляж, Луг, Ночь, Лес, Старая карта, Пиксельная комната\n"
             "• Сцена под иконками: иконки остаются видимыми и кликабельными\n"
             "• Авто-пауза, мультимонитор, масштаб слоёв, дробное масштабирование Wayland и hotplug мониторов\n"
@@ -493,7 +493,7 @@ UI = {
         "tray_quit": "Quit",
         "about": "About",
         "about_comments": (
-            "Live wallpaper for Linux Mint Cinnamon (X11 and Wayland)\n\n"
+            "Live wallpaper for Linux desktops (Debian, Ubuntu, Linux Mint; X11 and Wayland)\n\n"
             "• Six animated themes: Beach, Meadow, Night, Forest, Old map, Pixel room\n"
             "• Scene under desktop icons: icons stay visible and clickable\n"
             "• Auto-pause, multi-monitor, layer scaling, Wayland fractional scaling and monitor hotplug\n"

@@ -1,3 +1,11 @@
+mintland (0.18.3) unstable; urgency=medium
+
+  * About dialog: generalized the first line from "Linux Mint Cinnamon" to
+    "Linux desktops (Debian, Ubuntu, Linux Mint; X11 and Wayland)" / Russian
+    equivalent, reflecting support beyond Linux Mint.
+
+ -- Alex <smartor777@gmail.com>  Sat, 02 Jan 2027 17:25:00 +0300
+
 mintland (0.18.2) unstable; urgency=medium
 
   * Updated the in-app About dialog: expanded feature list (six themes,
