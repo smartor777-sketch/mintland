@@ -584,9 +584,14 @@ class ThemeHost:
         if not self.icons_hidden:
             return
         try:
-            self.platform.restore_icons(self)
+            result = self.platform.restore_icons(self)
+            # Адаптеры возвращают False при ошибке; None (Wayland) считаем успехом.
+            if result is False:
+                self._log("restore-icons: не удалось вернуть иконки")
+                return
         except Exception as e:
             self._log("restore-icons: %s" % e)
+            return
         self.icons_hidden = False
 
     def _reset_icons_ui(self, layer=None):

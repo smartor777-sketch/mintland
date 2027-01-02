@@ -32,45 +32,75 @@ class X11WindowDesktop(DesktopAdapter):
         except Exception:
             return []
 
-    def find_xid(self, refresh=False):
+    def find_xids(self, refresh=False):
+        """Все окна рабочего стола этого менеджера иконок.
+
+        На расширенном X11-столе Nemo создаёт отдельное окно иконок на
+        каждый монитор (иногда с разными размерами), поэтому одной
+        находки недостаточно: скрывать, remap и вырезать input-дырки
+        нужно во всех таких окнах.
+        """
         if not refresh and self._xid_cache:
-            return self._xid_cache
-        xid = None
+            return list(self._xid_cache)
+        xids = []
         try:
+            wanted = {t.lower() for t in self.class_tokens}
             with X11Connection() as c:
-                xid = c.find_window_by_class(self.class_tokens)
+                for win in c.client_list():
+                    classes = {x.lower() for x in c.wm_class(win)}
+                    if not (classes & wanted):
+                        continue
+                    geom = c.geometry(win)
+                    if not geom:
+                        continue
+                    # отбрасываем служебные 1x1 окна Nemo
+                    if geom[2] <= 1 or geom[3] <= 1:
+                        continue
+                    xids.append(win)
         except Exception:
-            xid = None
-        self._xid_cache = xid
-        return xid
+            xids = []
+        # Не затираем кэш пустым результатом: скрытые окна Cinnamon
+        # убирает из _NET_CLIENT_LIST, а restore_icons() должен помнить
+        # их xid, чтобы вернуть иконки на место.
+        if xids:
+            self._xid_cache = xids
+        return list(xids)
+
+    def find_xid(self, refresh=False):
+        xids = self.find_xids(refresh=refresh)
+        return xids[0] if xids else None
 
     def restack(self, host):
-        """Коротко скрыть и показать окно иконок, чтобы Muffin положил его выше."""
-        xid = self.find_xid(refresh=True)
-        if not xid:
+        """Коротко скрыть и показать окна иконок, чтобы WM положил их выше."""
+        xids = self.find_xids(refresh=True)
+        if not xids:
             return False
         try:
             with X11Connection() as c:
-                c.remap_window(xid, delay=0.35)
+                for xid in xids:
+                    c.unmap_window(xid)
+                time.sleep(0.35)
+                for xid in xids:
+                    c.map_window(xid)
             return True
         except Exception:
             return False
 
     def apply_input_holes(self, host):
-        """Input-область окна иконок: всё окно, кроме кнопок всех слоёв."""
+        """Input-область каждого окна иконок: всё окно, кроме кнопок слоёв."""
         layers = list(getattr(host, "layers", None) or [])
         if not layers:
             layers = [host]
-        xid = self.find_xid()
-        if not xid:
+        xids = self.find_xids(refresh=True)
+        if not xids:
+            # Окна могут быть временно скрыты (unmap) — используем их
+            # последние известные xid, чтобы input-форма оставалась верной.
+            xids = list(self._xid_cache or [])
+        if not xids:
             return
         try:
             with X11Connection() as c:
-                geom = c.geometry(xid)
-                if not geom:
-                    return
-                nx, ny, nw, nh = geom
-                holes = []
+                root_holes = []
                 for layer in layers:
                     if not getattr(layer, "button_rect", None):
                         continue
@@ -82,11 +112,20 @@ class X11WindowDesktop(DesktopAdapter):
                         continue
                     hx, hy = hgeom[0], hgeom[1]
                     l, t, r, b = layer.button_rect
-                    # координаты «дырки» относительно окна иконок
-                    holes.append((hx + int(l) - nx, hy + int(t) - ny,
-                                  hx + int(r) - nx, hy + int(b) - ny))
-                rects = complement_rects_many(nw, nh, holes)
-                c.shape_input_rects(xid, rects)
+                    root_holes.append((hx + int(l), hy + int(t),
+                                       hx + int(r), hy + int(b)))
+                for xid in xids:
+                    geom = c.geometry(xid)
+                    if not geom:
+                        continue
+                    nx, ny, nw, nh = geom
+                    holes = []
+                    for x1, y1, x2, y2 in root_holes:
+                        # координаты «дырки» относительно этого окна иконок;
+                        # чужие мониторы отсекутся complement_rects_many
+                        holes.append((x1 - nx, y1 - ny, x2 - nx, y2 - ny))
+                    rects = complement_rects_many(nw, nh, holes)
+                    c.shape_input_rects(xid, rects)
         except Exception as e:
             host._log("nemo-shape: %s" % e)
 
@@ -94,24 +133,29 @@ class X11WindowDesktop(DesktopAdapter):
         return self.apply_input_holes(host)
 
     def hide_icons(self, host):
-        xid = self.find_xid()
-        if not xid:
+        xids = self.find_xids(refresh=True)
+        if not xids:
             return False
         try:
             with X11Connection() as c:
-                c.unmap_window(xid)
+                for xid in xids:
+                    c.unmap_window(xid)
             return True
         except Exception as e:
             host._log("hide-icons: %s" % e)
             return False
 
     def restore_icons(self, host):
-        xid = self.find_xid()
-        if not xid:
+        # Скрытые окна Cinnamon убирает из _NET_CLIENT_LIST, поэтому
+        # сначала используем кэш xid'ов от hide_icons(); если кэша нет —
+        # ищем окна заново.
+        xids = self.find_xids(refresh=False)
+        if not xids:
             return False
         try:
             with X11Connection() as c:
-                c.map_window(xid)
+                for xid in xids:
+                    c.map_window(xid)
             return True
         except Exception as e:
             host._log("restore-icons: %s" % e)

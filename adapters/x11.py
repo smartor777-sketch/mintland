@@ -147,6 +147,28 @@ class X11Platform(Platform):
         if not mon:
             return None
         mx, my, mw, mh = mon
+        # На X11 GDK получает рабочую область монитора из _GTK_WORKAREAS_D*
+        # (учитывает панели на каждом мониторе). Это надёжнее одиночного
+        # _NET_WORKAREA, который на мультимониторе может описывать только
+        # один экран.
+        m = host._gdk_monitor()
+        if m is not None:
+            try:
+                gwa = m.get_workarea()
+                if gwa.width > 0 and gwa.height > 0:
+                    s = host.scale or 1
+                    l = int(round(gwa.x * s))
+                    t = int(round(gwa.y * s))
+                    w = int(round(gwa.width * s))
+                    h = int(round(gwa.height * s))
+                    x1 = max(mx, l)
+                    y1 = max(my, t)
+                    x2 = min(mx + mw, l + w)
+                    y2 = min(my + mh, t + h)
+                    if x2 > x1 and y2 > y1:
+                        return [x1 - mx, y1 - my, x2 - x1, y2 - y1]
+            except Exception:
+                pass
         l, t, w, h = mx, my, mw, mh
         wa = x11lib.get_workarea()
         if wa is None:

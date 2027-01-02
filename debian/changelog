@@ -1,3 +1,23 @@
+mintland (0.10.1) unstable; urgency=medium
+
+  * Fix Pixel room "Icons: ON/OFF" on X11 multi-monitor with Nemo:
+    Nemo creates one desktop window per monitor on an extended desktop.
+    X11WindowDesktop now finds all such windows (find_xids), remaps,
+    hides/restores and cuts input holes for every window, not just one.
+    Hidden windows are excluded from _NET_CLIENT_LIST; the last known xid
+    cache is now preserved (not overwritten by empty refreshes), so
+    hide/show cycles and theme switches reliably restore all icons.
+    _restore_icons() checks the adapter result instead of assuming success.
+  * X11 workarea: prefer GDK per-monitor workarea (_GTK_WORKAREAS_D*),
+    fall back to _NET_WORKAREA; fixes panel-aware layout (e.g. Pixel room
+    button position) on multi-monitor desktops. Verified live on X11 with
+    eDP-1 1920x1080 + HDMI-1 3840x2160.
+  * Docs: describe the X11 cursor boundary with monitors of different
+    heights/resolutions (top-aligned 1920x1080 + 3840x2160) in README.md,
+    README.en.md, docs/UNIVERSAL.md and docs/en/UNIVERSAL.md.
+
+ -- Alex <smartor777@gmail.com>  Sat, 02 Jan 2027 11:40:00 +0300
+
 mintland (0.10.0) unstable; urgency=medium
 
   * X11 multi-monitor: ThemeHost creates one layer window/WebView per

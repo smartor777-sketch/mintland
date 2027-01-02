@@ -267,3 +267,19 @@ Limitations: dynamic monitor hotplug/layout changes at runtime are not handled
 yet (restart the layer); the Wayland backend and KDE plugin still create a
 single primary-monitor layer; xfdesktop icon positions on the second monitor
 were not verified separately (layers and wallpaper restore were).
+
+### Monitors with different resolutions and the pointer
+
+When monitors are top-aligned and have different heights (for example, a
+1920×1080 laptop and a 3840×2160 external display), the X11 virtual desktop is
+stepped: to the left of the external monitor there is no screen below y=1080.
+The pointer in the lower part of the tall monitor therefore stops at `x=1920`
+and cannot cross to the short monitor; crossing works only in the overlapping
+upper part. This is X11 layout geometry, not Mintland or a theme (verified on a
+live X11 desktop: at `y=900` the pointer crosses to the first monitor, at
+`y=1314` it stops at `x=1920`). To allow crossing at any height, give both
+monitors the same logical height (same resolution or scale) or change their
+arrangement. On an X11 multi-monitor desktop Nemo creates one desktop window
+per monitor, so `X11WindowDesktop` finds, hides/restores, remaps and cuts input
+holes in all of them (`find_xids`), preserving input shape/cached xids even
+when hidden windows leave `_NET_CLIENT_LIST`.
