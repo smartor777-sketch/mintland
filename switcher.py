@@ -438,6 +438,19 @@ UI = {
         "tray_autostart": "Запускать при входе",
         "tray_quit": "Выход",
         "about": "О программе",
+        "about_comments": (
+            "Живые обои для Linux Mint Cinnamon (X11 и Wayland)\n\n"
+            "• Шесть анимированных тем: Пляж, Луг, Ночь, Лес, Старая карта, Пиксельная комната\n"
+            "• Сцена под иконками: иконки остаются видимыми и кликабельными\n"
+            "• Авто-пауза, мультимонитор, масштаб слоёв, дробное масштабирование Wayland и hotplug мониторов\n"
+            "• Передний кликопрозрачный слой, автозапуск и трей, живой переключатель тем\n"
+            "• Нативные интеграции XFCE, MATE и KDE; совместимость с Nemo\n\n"
+            "Собственный код — MIT; файлы Deskland — GPL-3.0 (см. NOTICE)."
+        ),
+        "about_license": (
+            "Собственный код Mintland распространяется под лицензией MIT.\n"
+            "Файлы, производные от Deskland, — под GPL-3.0 (полный список в NOTICE)."
+        ),
         "themes_en": {},
     },
     "en": {
@@ -479,6 +492,19 @@ UI = {
         "tray_autostart": "Start at login",
         "tray_quit": "Quit",
         "about": "About",
+        "about_comments": (
+            "Live wallpaper for Linux Mint Cinnamon (X11 and Wayland)\n\n"
+            "• Six animated themes: Beach, Meadow, Night, Forest, Old map, Pixel room\n"
+            "• Scene under desktop icons: icons stay visible and clickable\n"
+            "• Auto-pause, multi-monitor, layer scaling, Wayland fractional scaling and monitor hotplug\n"
+            "• Front click-through layer, autostart and tray, live theme switcher\n"
+            "• Native XFCE, MATE and KDE integrations; Nemo support\n\n"
+            "Mintland's own code is MIT; Deskland-derived files are GPL-3.0 (see NOTICE)."
+        ),
+        "about_license": (
+            "Mintland's own code is licensed under MIT.\n"
+            "Files derived from Deskland are licensed under GPL-3.0 (see NOTICE for the full list)."
+        ),
         # Английские названия тем, описания и подписи параметров.
         # Русские лежат в themes.json — он остаётся источником истины.
         "themes_en": {
@@ -1788,11 +1814,18 @@ class Switcher(Gtk.Window):
         ver = app_version()
         if ver:
             dlg.set_version(ver)
-        dlg.set_comments("Animated desktop wallpaper for Cinnamon (X11/Wayland)" if self.lang == "en"
-                         else "Анимированные обои для Cinnamon (X11/Wayland)")
-        dlg.set_website("https://github.com/alexkotov-dev/mintland")
+        dlg.set_comments(t(self.lang, "about_comments"))
+        dlg.set_website("https://github.com/smartor777-sketch/mintland")
         dlg.set_website_label("GitHub")
-        dlg.set_license_type(Gtk.License.GPL_3_0)
+        dlg.set_license(t(self.lang, "about_license"))
+        try:
+            dlg.set_wrap_license(True)
+        except Exception:
+            pass
+        try:
+            dlg.set_authors(["Alex <smartor777@gmail.com>"])
+        except Exception:
+            pass
         try:
             icon = Gtk.IconTheme.get_default().load_icon("mintland", 128, 0)
             if icon:

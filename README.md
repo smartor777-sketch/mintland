@@ -4,7 +4,7 @@
 
 **Mintland** рисует анимированную сцену под иконками рабочего стола. Сцена реагирует на положение иконок, а сами иконки остаются видимыми и кликабельными. В Cinnamon работает сразу: X11 (иконки Nemo) и Wayland (Cinnamon 6.8+ / Muffin 6.7.5+). На X11 также есть нативные интеграции для XFCE (патч xfdesktop), MATE (патч Caja) и KDE Plasma (плагин обоев), а также универсальный путь через Nemo на любом EWMH-WM. Тип сессии и адаптер рабочего стола определяются автоматически.
 
-**Версия:** v0.18.1 · **Пакет:** [`mintland_0.18.1_amd64.deb`](https://github.com/smartor777-sketch/mintland/releases/tag/v0.18.1)
+**Версия:** v0.18.2 · **Пакет:** [`mintland_0.18.2_amd64.deb`](https://github.com/smartor777-sketch/mintland/releases/tag/v0.18.2)
 
 Проект по мотивам [Deskland](https://github.com/BLEZZ0102/Deskland) и [Animated-Pixel-Wallpaper](https://github.com/NetWiis/Animated-Pixel-Wallpaper-).
 
@@ -68,10 +68,10 @@
 
 ## Установка
 
-Готовый пакет — в [Releases v0.18.1](https://github.com/smartor777-sketch/mintland/releases/tag/v0.18.1):
+Готовый пакет — в [Releases v0.18.2](https://github.com/smartor777-sketch/mintland/releases/tag/v0.18.2):
 
 ```bash
-sudo apt install ./mintland_0.18.1_amd64.deb
+sudo apt install ./mintland_0.18.2_amd64.deb
 ```
 
 Пакет ставит код в `/usr/lib/mintland`, темы и превью — в `/usr/share/mintland`, ярлык — в меню приложений, плагин обоев KDE — в `/usr/share/plasma/wallpapers/org.mintland.wallpaper`; исходники нативных интеграций и патчи — в `/usr/share/doc/mintland/native/`. Рабочие файлы (`control.json`, `wall.log`, `wall.pid`, `ready`) — в `~/.cache/mintland/`.

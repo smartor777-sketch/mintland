@@ -1,3 +1,15 @@
+mintland (0.18.2) unstable; urgency=medium
+
+  * Updated the in-app About dialog: expanded feature list (six themes,
+    scene under icons, auto-pause, multi-monitor, layer scale, Wayland
+    fractional scaling, monitor hotplug, front click-through layer,
+    autostart/tray, XFCE/MATE/KDE integrations), corrected GitHub URL
+    (smartor777-sketch/mintland), localization ru/en, license text now
+    explains MIT for Mintland code and GPL-3.0 for Deskland-derived files,
+    added author.
+
+ -- Alex <smartor777@gmail.com>  Sat, 02 Jan 2027 17:10:00 +0300
+
 mintland (0.18.1) unstable; urgency=medium
 
   * Front layer: removed the rectangular outline strokes around icons from
