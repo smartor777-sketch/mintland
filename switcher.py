@@ -12,6 +12,7 @@
 Никаких gsettings/dconf — только свои файлы и скрипты (см. docs/SAFETY.md).
 """
 
+import argparse
 import json
 import os
 import signal
@@ -194,6 +195,71 @@ StartupWMClass=Mintland
         pass
 
 
+AUTOSTART_DIR = (Path(os.environ.get("XDG_CONFIG_HOME") or
+                       (Path.home() / ".config")) / "autostart")
+AUTOSTART_FILE = AUTOSTART_DIR / "mintland-autostart.desktop"
+
+
+def _desktop_quote(value):
+    value = str(value)
+    need = False
+    for ch in value:
+        if ch in ' \t\n"\'\\><~|&;$*()':
+            need = True
+            break
+    if not need:
+        return value
+    return '"' + (value.replace("\\", "\\\\").replace('"', '\\"')
+                  .replace("`", "\\`").replace("$", "\\$")) + '"'
+
+
+def autostart_enabled():
+    try:
+        return AUTOSTART_FILE.is_file()
+    except OSError:
+        return False
+
+
+def _autostart_exec_line():
+    launcher = Path("/usr/bin/mintland")
+    if launcher.is_file() and HERE == Path("/usr/lib/mintland"):
+        return "/usr/bin/mintland --autostart --tray"
+    return "%s %s --autostart --tray" % (
+        _desktop_quote(sys.executable),
+        _desktop_quote(str(HERE / "switcher.py")))
+
+
+def set_autostart(enabled):
+    try:
+        if enabled:
+            AUTOSTART_DIR.mkdir(parents=True, exist_ok=True)
+            text = (
+                "[Desktop Entry]\n"
+                "Type=Application\n"
+                "Name=Mintland\n"
+                "Comment=Start the Mintland live wallpaper layer\n"
+                "Comment[ru]=Запуск слоя живых обоев Mintland\n"
+                "Exec=%s\n"
+                "Icon=mintland\n"
+                "Terminal=false\n"
+                "NoDisplay=true\n"
+                "X-GNOME-Autostart-enabled=true\n"
+                "X-GNOME-Autostart-Delay=3\n"
+            ) % _autostart_exec_line()
+            tmp = AUTOSTART_FILE.with_suffix(".tmp")
+            tmp.write_text(text, encoding="utf-8")
+            tmp.chmod(0o644)
+            os.replace(tmp, AUTOSTART_FILE)
+        else:
+            try:
+                AUTOSTART_FILE.unlink()
+            except FileNotFoundError:
+                pass
+        return True
+    except Exception:
+        return False
+
+
 THEME_INFO = {
     "beach": {
         "name": "Пляж",
@@ -362,6 +428,13 @@ UI = {
         "monitor_scale": "Масштаб слоёв на мониторах",
         "monitor_scale_hint": "Масштабирует элементы живых тем на этом мониторе (кроме Пиксельной комнаты). Применяется сразу.",
         "monitor_name": "Монитор %d",
+        "autostart": "Запускать при входе",
+        "autostart_tooltip": "Запускать слой и значок в трее при входе в систему",
+        "tray_open": "Открыть Mintland",
+        "tray_layer_on": "Включить слой",
+        "tray_layer_off": "Выключить слой",
+        "tray_autostart": "Запускать при входе",
+        "tray_quit": "Выход",
         "about": "О программе",
         "themes_en": {},
     },
@@ -394,6 +467,13 @@ UI = {
         "monitor_scale": "Layer scale per monitor",
         "monitor_scale_hint": "Scales live theme elements on this monitor (except Pixel room). Applied immediately.",
         "monitor_name": "Monitor %d",
+        "autostart": "Start at login",
+        "autostart_tooltip": "Start the layer and tray icon when logging in",
+        "tray_open": "Open Mintland",
+        "tray_layer_on": "Turn layer on",
+        "tray_layer_off": "Turn layer off",
+        "tray_autostart": "Start at login",
+        "tray_quit": "Quit",
         "about": "About",
         # Английские названия тем, описания и подписи параметров.
         # Русские лежат в themes.json — он остаётся источником истины.
@@ -882,7 +962,7 @@ def fmt_value(p, value, theme_id, lang="en"):
 
 
 class Switcher(Gtk.Window):
-    def __init__(self, themes):
+    def __init__(self, themes, tray_mode=False, autostart_layer=False):
         version = app_version()
         title = "Mintland v" + version if version else "Mintland"
         super().__init__(title=title)
@@ -896,6 +976,13 @@ class Switcher(Gtk.Window):
         except Exception:
             pass
         self.lang = detect_lang()
+        self._start_hidden = bool(tray_mode)
+        self._autostart_layer = bool(autostart_layer)
+        self._updating_autostart = False
+        self._tray_icon = None
+        self._tray_indicator = None
+        self._tray_menu = None
+        self._tray_items = {}
         self.themes = themes
         self.theme_by_id = {t["id"]: t for t in themes}
         self.state = load_state(themes)
@@ -916,14 +1003,22 @@ class Switcher(Gtk.Window):
         self.set_position(Gtk.WindowPosition.CENTER)
         self.set_border_width(12)
         self.set_icon_name("mintland")
+        self.connect("delete-event", self._on_delete_event)
         self.connect("destroy", Gtk.main_quit)
 
         self._install_css()
         self._build_ui()
         self._select_theme(self.theme_id, initial=True)
         self._persist_now()
+        self._init_tray()
         GLib.timeout_add(1000, self._refresh_status)
         self._refresh_status()
+        if not self._start_hidden:
+            self.show_all()
+        else:
+            self.hide()
+        if self._autostart_layer:
+            GLib.timeout_add(300, self._autostart_start_layer)
 
     # ---------- внешний вид ----------
 
@@ -1240,6 +1335,11 @@ class Switcher(Gtk.Window):
         self.reset_btn = Gtk.Button(label=t(self.lang, "reset"))
         self.reset_btn.connect("clicked", self._on_reset)
         footer.pack_start(self.reset_btn, False, False, 0)
+        self.autostart_check = Gtk.CheckButton(label=t(self.lang, "autostart"))
+        self.autostart_check.set_tooltip_text(t(self.lang, "autostart_tooltip"))
+        self.autostart_check.set_active(autostart_enabled())
+        self.autostart_check.connect("toggled", self._on_autostart_toggled)
+        footer.pack_start(self.autostart_check, False, False, 0)
         self.saved_label = Gtk.Label(label="")
         self.saved_label.set_xalign(1)
         footer.pack_end(self.saved_label, True, True, 0)
@@ -1252,7 +1352,6 @@ class Switcher(Gtk.Window):
         outer.pack_start(self.note_label, False, False, 0)
 
         self._update_font_reset()
-        self.show_all()
         # show_all() может сбросить Stack на первую страницу — возвращаем
         # раздел выбранной темы (иначе при старте с «Картой» или «Пиксельной
         # комнатой» показывались бы карточки «Природы»).
@@ -1772,6 +1871,11 @@ class Switcher(Gtk.Window):
             self.font_btn.set_tooltip_text(t(self.lang, "font_tooltip"))
         if hasattr(self, "font_reset_btn"):
             self.font_reset_btn.set_tooltip_text(t(self.lang, "font_reset"))
+        if hasattr(self, "autostart_check"):
+            self.autostart_check.set_label(t(self.lang, "autostart"))
+            self.autostart_check.set_tooltip_text(t(self.lang, "autostart_tooltip"))
+        if self._tray_items:
+            self._refresh_tray(is_running())
         # Режим вида интерфейса.
         if hasattr(self, "mode_btn"):
             cur = self.mode_btn.get_active_id() or self.state.get("ui_mode", "system")
@@ -1802,11 +1906,151 @@ class Switcher(Gtk.Window):
         self._select_theme(self.theme_id, initial=True)
         self._refresh_status()
 
-    def _on_start(self, _btn):
+    # ---------- трей и автозапуск ----------
+
+    def _init_tray(self):
+        try:
+            menu = Gtk.Menu()
+            open_item = Gtk.MenuItem(label=t(self.lang, "tray_open"))
+            open_item.connect("activate", lambda *_: self._show_window())
+            menu.append(open_item)
+            toggle_item = Gtk.MenuItem(label=t(self.lang, "tray_layer_on"))
+            toggle_item.connect("activate", self._on_tray_toggle_layer)
+            menu.append(toggle_item)
+            auto_item = Gtk.CheckMenuItem(label=t(self.lang, "tray_autostart"))
+            auto_item.set_active(autostart_enabled())
+            auto_item.connect("toggled", self._on_tray_autostart_toggled)
+            menu.append(auto_item)
+            menu.append(Gtk.SeparatorMenuItem())
+            quit_item = Gtk.MenuItem(label=t(self.lang, "tray_quit"))
+            quit_item.connect("activate", self._on_tray_quit)
+            menu.append(quit_item)
+            menu.show_all()
+            self._tray_menu = menu
+            self._tray_items = {
+                "open": open_item, "toggle": toggle_item,
+                "autostart": auto_item, "quit": quit_item,
+            }
+            try:
+                import gi as _gi
+                _gi.require_version("XApp", "1.0")
+                from gi.repository import XApp
+                icon = XApp.StatusIcon()
+                icon.set_icon_name("mintland")
+                icon.set_tooltip_text("Mintland")
+                icon.set_primary_menu(menu)
+                icon.set_visible(True)
+                self._tray_icon = icon
+            except Exception:
+                try:
+                    import gi as _gi
+                    _gi.require_version("AyatanaAppIndicator3", "0.1")
+                    from gi.repository import AyatanaAppIndicator3 as AI
+                    ind = AI.Indicator.new(
+                        "mintland", "mintland",
+                        AI.IndicatorCategory.APPLICATION_STATUS)
+                    ind.set_status(AI.IndicatorStatus.ACTIVE)
+                    ind.set_menu(menu)
+                    self._tray_indicator = ind
+                    self._tray_icon = ind
+                except Exception:
+                    self._tray_icon = None
+        except Exception:
+            self._tray_icon = None
+
+    def _show_window(self):
+        self.show_all()
+        self.deiconify()
+        self.present()
+        try:
+            self.get_window().focus(0)
+        except Exception:
+            pass
+        self._refresh_status()
+
+    def _on_delete_event(self, *_args):
+        if self._tray_icon is not None:
+            self.hide()
+            return True
+        return False
+
+    def _on_tray_toggle_layer(self, *_args):
+        if is_running():
+            self._stop_layer()
+        else:
+            self._start_layer()
+
+    def _on_tray_autostart_toggled(self, item):
+        if self._updating_autostart:
+            return
+        set_autostart(bool(item.get_active()))
+        self._sync_autostart_widgets(source=item)
+
+    def _on_tray_quit(self, *_args):
+        if is_running():
+            subprocess.Popen(["bash", str(HERE / "wall-off.sh")],
+                             stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL,
+                             env=script_env(), start_new_session=True)
+        try:
+            if self._tray_icon is not None and hasattr(self._tray_icon, "set_visible"):
+                self._tray_icon.set_visible(False)
+        except Exception:
+            pass
+        Gtk.main_quit()
+
+    def _autostart_start_layer(self):
+        if not is_running():
+            self._start_layer()
+        return False
+
+    def _on_autostart_toggled(self, btn):
+        if self._updating_autostart:
+            return
+        ok = set_autostart(bool(btn.get_active()))
+        if not ok:
+            self.saved_label.set_text("")
+        self._sync_autostart_widgets(source=btn)
+
+    def _sync_autostart_widgets(self, active=None, source=None):
+        if active is None:
+            active = autostart_enabled()
+        self._updating_autostart = True
+        try:
+            check = getattr(self, "autostart_check", None)
+            if check is not None and check is not source:
+                if bool(check.get_active()) != bool(active):
+                    check.set_active(bool(active))
+            item = self._tray_items.get("autostart") if self._tray_items else None
+            if item is not None and item is not source:
+                if bool(item.get_active()) != bool(active):
+                    item.set_active(bool(active))
+        finally:
+            self._updating_autostart = False
+
+    def _refresh_tray(self, running):
+        items = getattr(self, "_tray_items", None)
+        if not items:
+            return
+        try:
+            items["open"].set_label(t(self.lang, "tray_open"))
+            items["toggle"].set_label(t(
+                self.lang, "tray_layer_off" if running else "tray_layer_on"))
+            items["autostart"].set_label(t(self.lang, "tray_autostart"))
+            items["quit"].set_label(t(self.lang, "tray_quit"))
+            self._sync_autostart_widgets()
+            if self._tray_icon is not None:
+                try:
+                    self._tray_icon.set_tooltip_text(
+                        "Mintland — " + (t(self.lang, "on") if running
+                                         else t(self.lang, "off")))
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
+    def _start_layer(self):
         self._persist_now()
-        # wall-on.sh теперь ждёт фактической готовности (обычно 2-3 с),
-        # а не спит фиксированные паузы. Держим кнопки заблокированными
-        # чуть дольше, чтобы не поймать промежуточное состояние.
         self._busy_until = time.monotonic() + 5
         self.status_label.set_text(t(self.lang, "starting"))
         self.start_btn.set_sensitive(False)
@@ -1815,7 +2059,7 @@ class Switcher(Gtk.Window):
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          env=script_env(), start_new_session=True)
 
-    def _on_stop(self, _btn):
+    def _stop_layer(self):
         self._busy_until = time.monotonic() + 4
         self.status_label.set_text(t(self.lang, "stopping"))
         self.start_btn.set_sensitive(False)
@@ -1824,10 +2068,17 @@ class Switcher(Gtk.Window):
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          env=script_env(), start_new_session=True)
 
+    def _on_start(self, _btn):
+        self._start_layer()
+
+    def _on_stop(self, _btn):
+        self._stop_layer()
+
     def _refresh_status(self):
+        running = is_running()
+        self._refresh_tray(running)
         if time.monotonic() < self._busy_until:
             return True
-        running = is_running()
         self.status_label.set_text(t(self.lang, "on") if running else t(self.lang, "off"))
         self.start_btn.set_sensitive(not running)
         self.stop_btn.set_sensitive(running)
@@ -1895,9 +2146,13 @@ def _install_single_instance_handler(srv, win):
             pass
         if b"activate" in data:
             try:
-                win.present()
-                win.deiconify()
-                win.get_window().focus(0)
+                show = getattr(win, "_show_window", None)
+                if show is not None:
+                    show()
+                else:
+                    win.present()
+                    win.deiconify()
+                    win.get_window().focus(0)
             except Exception:
                 try:
                     win.present()
@@ -1911,6 +2166,12 @@ def _install_single_instance_handler(srv, win):
 
 
 def main():
+    ap = argparse.ArgumentParser(add_help=True)
+    ap.add_argument("--tray", action="store_true",
+                    help="start hidden in the tray icon")
+    ap.add_argument("--autostart", action="store_true",
+                    help="start the wallpaper layer if it is not running")
+    args, _unknown = ap.parse_known_args()
     themes = load_registry()
     if not themes:
         print("Mintland: в themes.json нет готовых тем", file=sys.stderr)
@@ -1926,9 +2187,11 @@ def main():
         return 0
 
     signal.signal(signal.SIGINT, lambda *_: Gtk.main_quit())
-    win = Switcher(themes)
+    win = Switcher(themes, tray_mode=args.tray,
+                   autostart_layer=args.autostart)
     _install_single_instance_handler(inst, win)
-    win.present()
+    if not args.tray:
+        win.present()
     try:
         Gtk.main()
     finally:

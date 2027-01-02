@@ -4,7 +4,7 @@
 
 **Mintland** draws an animated scene underneath the desktop icons. The scene reacts to icon positions, while the icons stay visible and clickable. It works out of the box on Cinnamon: X11 (Nemo icons) and Wayland (Cinnamon 6.8+ / Muffin 6.7.5+). On X11 there are also native integrations for XFCE (xfdesktop patch), MATE (Caja patch) and KDE Plasma (wallpaper plugin), plus a generic Nemo-based path on any EWMH WM. The session backend and desktop adapter are detected automatically.
 
-**Version:** v0.14.0 · **Package:** [`mintland_0.14.0_amd64.deb`](https://github.com/smartor777-sketch/mintland/releases/tag/v0.14.0)
+**Version:** v0.15.0 · **Package:** [`mintland_0.15.0_amd64.deb`](https://github.com/smartor777-sketch/mintland/releases/tag/v0.15.0)
 
 Inspired by [Deskland](https://github.com/BLEZZ0102/Deskland) and [Animated-Pixel-Wallpaper](https://github.com/NetWiis/Animated-Pixel-Wallpaper-).
 
@@ -67,10 +67,10 @@ Weather comes from Open-Meteo (no API key). The scene is recomputed only when th
 
 ## Installation
 
-Ready package: [Releases v0.14.0](https://github.com/smartor777-sketch/mintland/releases/tag/v0.14.0):
+Ready package: [Releases v0.15.0](https://github.com/smartor777-sketch/mintland/releases/tag/v0.15.0):
 
 ```bash
-sudo apt install ./mintland_0.14.0_amd64.deb
+sudo apt install ./mintland_0.15.0_amd64.deb
 ```
 
 The package installs code into `/usr/lib/mintland`, themes and previews into `/usr/share/mintland`, the menu entry, the KDE wallpaper plugin into `/usr/share/plasma/wallpapers/org.mintland.wallpaper`, and native integration sources/patches into `/usr/share/doc/mintland/native/`. Runtime files (`control.json`, `wall.log`, `wall.pid`, `ready`) live in `~/.cache/mintland/`.
@@ -93,7 +93,7 @@ Wayland requires a compositor with `wlr-layer-shell` (Cinnamon 6.8+ / Muffin 6.7
 - **Turn the layer on/off** with the switcher buttons (`wall-on.sh` / `wall-off.sh`).
 - Theme settings apply live through `control.json` and are saved to `~/.config/mintland/settings.json`; if the layer is off, they take effect on the next start.
 - UI language is Russian/English (saved in `~/.config/mintland/lang`, otherwise taken from `LANG`).
-- No tray or autostart yet; state is visible in the scene and in the log (`run/wall.log` in the repository, `~/.cache/mintland/wall.log` in the package).
+- **Tray and autostart:** the switcher has a “Start at login” checkbox (writes `~/.config/autostart/mintland-autostart.desktop` running `mintland --autostart --tray`); the tray icon can open the window, turn the layer on/off, toggle autostart and quit. Closing the window hides it to the tray; launching the app again shows it. State is also visible in the log (`run/wall.log` in the repository, `~/.cache/mintland/wall.log` in the package).
 
 ### How the backends work
 
@@ -168,11 +168,10 @@ The Dark Mode applet owns the dconf keys (including the `picture-uri` wallpaper)
 
 ## Roadmap
 
-**Done:** layer under icons, icon position reading, themes, auto-pause, switcher, Old map, Pixel room, `.deb` package, Wayland backend (Cinnamon 6.8+), X11 adapters, Wayland show/hide icons button, Wayland multi-monitor, Wayland fractional and mixed scaling, monitor hotplug (verified live on Wayland), native XFCE/MATE/KDE integrations (KDE plugin with theme/parameters, Plasma icon positions and auto-pause; xfdesktop/Caja patches for Debian, Mint and Ubuntu).
+**Done:** layer under icons, icon position reading, themes, auto-pause, switcher, Old map, Pixel room, `.deb` package, Wayland backend (Cinnamon 6.8+), X11 adapters, Wayland show/hide icons button, Wayland multi-monitor, Wayland fractional and mixed scaling, monitor hotplug (verified live on Wayland), autostart and tray, native XFCE/MATE/KDE integrations (KDE plugin with theme/parameters, Plasma icon positions and auto-pause; xfdesktop/Caja patches for Debian, Mint and Ubuntu).
 
 **Next:**
 
-- autostart and tray;
 - front click-through layer;
 - verify the KDE plugin in a Wayland VM and submit the xfdesktop/Caja patches upstream.
 

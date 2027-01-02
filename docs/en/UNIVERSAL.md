@@ -413,3 +413,24 @@ PID throughout, original 100%/100% configuration restored):
   scene and icons are restored.
 
 The X11 path uses the same shared layer-rebuild mechanism via Gdk/RandR.
+
+
+## 14. Autostart and tray (02.01.2027, v0.15.0)
+
+The switcher footer now has a “Start at login” checkbox. It writes
+`~/.config/autostart/mintland-autostart.desktop` with
+`Exec=/usr/bin/mintland --autostart --tray` and `X-GNOME-Autostart-Delay=3`;
+clearing the checkbox removes the file. With `--autostart` the app starts the
+layer via `wall-on.sh` if it is not running; `--tray` starts without a visible
+window. No `gsettings`/`dconf` — only the XDG autostart file.
+
+The tray uses `XApp.StatusIcon` (Cinnamon/Mint), with
+`AyatanaAppIndicator3` as fallback. Menu: “Open Mintland”, “Turn layer
+on/off”, “Start at login” check, “Quit” (stops the layer). Closing the window
+hides it to the tray; launching the app again shows it via the single-instance
+socket.
+
+Verified live on Cinnamon Wayland: the `org.x.StatusIcon.mintland` tray service
+registers; `--tray` starts with no visible window; sending `activate` to
+`switcher.sock` shows the window with the autostart checkbox (same process);
+the autostart file is created with the right `Exec` and removed when disabled.

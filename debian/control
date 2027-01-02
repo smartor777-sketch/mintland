@@ -23,6 +23,7 @@ Recommends: nemo,
             libgtk-layer-shell0,
             x11-xserver-utils
 Suggests: cinnamon,
+          gir1.2-xapp-1.0 | gir1.2-ayatanaappindicator3-0.1,
           qml6-module-qtwebengine,
           x11-utils,
           wmctrl

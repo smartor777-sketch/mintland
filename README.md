@@ -4,7 +4,7 @@
 
 **Mintland** рисует анимированную сцену под иконками рабочего стола. Сцена реагирует на положение иконок, а сами иконки остаются видимыми и кликабельными. В Cinnamon работает сразу: X11 (иконки Nemo) и Wayland (Cinnamon 6.8+ / Muffin 6.7.5+). На X11 также есть нативные интеграции для XFCE (патч xfdesktop), MATE (патч Caja) и KDE Plasma (плагин обоев), а также универсальный путь через Nemo на любом EWMH-WM. Тип сессии и адаптер рабочего стола определяются автоматически.
 
-**Версия:** v0.14.0 · **Пакет:** [`mintland_0.14.0_amd64.deb`](https://github.com/smartor777-sketch/mintland/releases/tag/v0.14.0)
+**Версия:** v0.15.0 · **Пакет:** [`mintland_0.15.0_amd64.deb`](https://github.com/smartor777-sketch/mintland/releases/tag/v0.15.0)
 
 Проект по мотивам [Deskland](https://github.com/BLEZZ0102/Deskland) и [Animated-Pixel-Wallpaper](https://github.com/NetWiis/Animated-Pixel-Wallpaper-).
 
@@ -67,10 +67,10 @@
 
 ## Установка
 
-Готовый пакет — в [Releases v0.14.0](https://github.com/smartor777-sketch/mintland/releases/tag/v0.14.0):
+Готовый пакет — в [Releases v0.15.0](https://github.com/smartor777-sketch/mintland/releases/tag/v0.15.0):
 
 ```bash
-sudo apt install ./mintland_0.14.0_amd64.deb
+sudo apt install ./mintland_0.15.0_amd64.deb
 ```
 
 Пакет ставит код в `/usr/lib/mintland`, темы и превью — в `/usr/share/mintland`, ярлык — в меню приложений, плагин обоев KDE — в `/usr/share/plasma/wallpapers/org.mintland.wallpaper`; исходники нативных интеграций и патчи — в `/usr/share/doc/mintland/native/`. Рабочие файлы (`control.json`, `wall.log`, `wall.pid`, `ready`) — в `~/.cache/mintland/`.
@@ -93,7 +93,7 @@ sudo apt install nemo libgtk-layer-shell0 x11-xserver-utils
 - **Включить/выключить слой** — кнопки в переключателе (вызывают `wall-on.sh` / `wall-off.sh`).
 - Настройки темы применяются сразу через `control.json` и сохраняются в `~/.config/mintland/settings.json`; если слой выключен — применятся при следующем включении.
 - Язык интерфейса — русский/английский (хранится в `~/.config/mintland/lang`, иначе берётся из `LANG`).
-- Трея и автозапуска пока нет; состояние видно по сцене и в логе (`run/wall.log` в репозитории, `~/.cache/mintland/wall.log` в пакете).
+- **Трей и автозапуск:** в переключателе есть пункт «Запускать при входе» (создаёт `~/.config/autostart/mintland-autostart.desktop` с запуском `mintland --autostart --tray`); значок в трее позволяет открыть окно, включить/выключить слой, переключить автозапуск и выйти. Закрытие окна прячет его в трей, повторный запуск — показывает снова. Состояние также видно в логе (`run/wall.log` в репозитории, `~/.cache/mintland/wall.log` в пакете).
 
 ### Как устроены бэкенды
 
@@ -168,11 +168,10 @@ sudo apt install ../mintland_*_amd64.deb
 
 ## Дорожная карта
 
-**Сделано:** слой под иконками, чтение позиций, темы, авто-пауза, переключатель, «Старая карта», «Пиксельная комната», пакет `.deb`, Wayland-бэкенд (Cinnamon 6.8+), X11-адаптеры, кнопка иконок на Wayland, Wayland-мультимонитор, дробное и смешанное масштабирование Wayland, hotplug мониторов (Wayland проверен живьём), нативные интеграции XFCE/MATE/KDE (KDE-плагин с темой/параметрами, позициями иконок и авто-паузой; патчи xfdesktop/Caja для Debian, Mint и Ubuntu).
+**Сделано:** слой под иконками, чтение позиций, темы, авто-пауза, переключатель, «Старая карта», «Пиксельная комната», пакет `.deb`, Wayland-бэкенд (Cinnamon 6.8+), X11-адаптеры, кнопка иконок на Wayland, Wayland-мультимонитор, дробное и смешанное масштабирование Wayland, hotplug мониторов (Wayland проверен живьём), автозапуск и трей, нативные интеграции XFCE/MATE/KDE (KDE-плагин с темой/параметрами, позициями иконок и авто-паузой; патчи xfdesktop/Caja для Debian, Mint и Ubuntu).
 
 **Дальше:**
 
-- автозапуск и трей;
 - передний кликопрозрачный слой;
 - проверка KDE-плагина в Wayland-VM и отправка патчей xfdesktop/Caja в upstream.
 

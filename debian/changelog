@@ -1,3 +1,25 @@
+mintland (0.15.0) unstable; urgency=medium
+
+  * Autostart: new "Start at login" checkbox in the switcher footer writes
+    ~/.config/autostart/mintland-autostart.desktop (Exec=/usr/bin/mintland
+    --autostart --tray, delay 3s); removing it disables autostart. No
+    gsettings/dconf. --autostart starts the layer via wall-on.sh if it is
+    not running.
+  * Tray: preferred XApp.StatusIcon (Cinnamon/Mint native tray), fallback
+    AyatanaAppIndicator3. Menu items: Open Mintland, Turn layer on/off,
+    Start at login (check), Quit (stops the layer). Closing the main window
+    hides it to tray; launching the app again shows the hidden window via
+    the single-instance socket. New --tray option starts hidden in tray.
+  * Verified live on Cinnamon Wayland: tray service org.x.StatusIcon.mintland
+    registers; --tray starts with no visible window; sending "activate" to
+    the single-instance socket shows the switcher window (footer checkbox
+    visible) and reopening keeps the same tray process; autostart file is
+    created with Exec=/usr/bin/mintland --autostart --tray and removed when
+    toggled off. Menu actions reuse the same start/stop/autostart/quit
+    methods as the window.
+
+ -- Alex <smartor777@gmail.com>  Sat, 02 Jan 2027 15:00:00 +0300
+
 mintland (0.14.0) unstable; urgency=medium
 
   * Dynamic monitor hotplug/layout changes: ThemeHost listens to Gdk
