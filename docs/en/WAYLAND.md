@@ -21,7 +21,20 @@
 - **Fractional and mixed scaling (02.01.2027, v0.13.0).** On Wayland layers use the integer `Gdk.Monitor.get_scale_factor()` for the WebKit/icon/button protocol (it matches WebKit `devicePixelRatio`), while XWayland `_GTK_WORKAREAS_D0` workareas are converted from XWayland's global scale (max scale among monitors) into each layer's scale. Verified through Muffin DisplayConfig on eDP-1 125% + HDMI-1 200%, eDP-1 125% + HDMI-1 100%, and eDP-1 150% + HDMI-1 100%: scene and icons on both monitors, panel-aware Pixel room buttons, correct OVERLAY rectangles, per-monitor auto-pause and overlay hiding under a window. Switcher monitor labels show the physical mode resolution and system scale from Muffin DisplayConfig (e.g. “eDP-1 · 1920×1080 · 125%”).
 - **Hotplug and layout/scale changes (02.01.2027, v0.14.0).** `ThemeHost` listens to `monitor-added`/`monitor-removed` and `Gdk.Monitor::invalidate`, and also compares the monitor geometry/scale signature once per second (Wayland does not always emit a signal on layout/scale changes). Changes are debounced and rebuild all layers/WebViews without restarting the process; icons get the new monitor layout, pages reload with the current theme/zoom, button overlays are recreated. After the rebuild the fresh layer surfaces are raised, then Nemo desktop windows are raised above them (`org.Cinnamon.Eval`) so icons stay above the scene; lowering our windows is not used because Muffin moves them under the background.
 - **Front click-through layer (02.01.2027, v0.16.0).** Optionally (“Front layer” checkbox / `control.json: front`) a second transparent `BOTTOM` surface per monitor (`mintland-front` namespace) loads `front.html`; its empty input region lets clicks and right-click pass through to Nemo. It is created after Nemo restarts (wall-on writes `run/nemo-ready`), so it stacks above the icons; normal windows stay above the `BOTTOM` layer. It receives the same `icons` updates, theme, language and pause messages and is rebuilt on hotplug.
-- **Limitations.** KDE Plasma and GNOME are unsupported.
+- **Generic wlroots adapter (02.01.2027, v0.19.0).** Cinnamon-specific parts
+  (`BOTTOM`, `org.Cinnamon.Eval`, Muffin ListWindows) are enabled on Cinnamon
+  only. On wlroots compositors (sway, labwc, river, wayfire, Hyprland) with
+  Nemo the scene goes to `BACKGROUND`, the front layer to `BOTTOM` after Nemo;
+  auto-pause uses `swaymsg -t get_tree` (Sway), `hyprctl` (Hyprland) or the
+  `mintland-wlr-toplevel` helper (zwlr_foreign_toplevel_management_v1) for the
+  rest. The icon-toggle button is unavailable on wlroots (needs Cinnamon Eval).
+  KDE Plasma Wayland uses the native `native/kde` wallpaper plugin, and GNOME
+  has no `wlr-layer-shell` (a GNOME Shell extension is required). Verified in
+  nested headless labwc/Sway and on live Cinnamon Wayland.
+- **Limitations.** Cinnamon 6.8+ / Muffin 6.7.5+ — full path; wlroots with
+  Nemo — scene, icons, auto-pause (no icon-toggle button; generic
+  `zwlr_foreign_toplevel` carries no geometry, so state-based pause affects
+  all monitors); KDE Plasma — separate plugin; GNOME unsupported.
 - **Verified on this machine** (Cinnamon 6.8.7, Muffin 6.8.9, Nemo 6.8.7, Wayland): the scene is visible underneath the icons; `wall-on.sh` → `wall-off.sh` → `wall-on.sh` cycle; live theme switch meadow → pixelroom; auto-pause with a maximized OpenCode window and resume on minimize; no errors in `run/wall.log`. The X11 path is preserved and checked separately.
 
 ## Contents

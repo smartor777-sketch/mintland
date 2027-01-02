@@ -36,13 +36,10 @@ case "$SESSION_TYPE" in
         ;;
 esac
 
-# Адаптер рабочего стола (nemo/caja/xfce/pcmanfm-qt/none). На Wayland пока
-# только Cinnamon/Nemo; на X11 определяется по процессам/окружению.
+# Адаптер рабочего стола (nemo/caja/xfce/pcmanfm-qt/none). На Wayland
+# поддерживаются Cinnamon и wlroots-композиторы через Nemo; на X11 —
+# по процессам/окружению. Явный MINTLAND_DESKTOP имеет приоритет.
 detect_desktop() {
-    if [ "$BACKEND" = wayland ]; then
-        echo nemo
-        return
-    fi
     if [ -f "$DIR/adapters/selection.py" ]; then
         python3 "$DIR/adapters/selection.py" "$BACKEND" 2>/dev/null || true
     fi
@@ -94,16 +91,22 @@ rm -f "$PIDF"
 rm -f "$RUN/ready"
 rm -f "$RUN/nemo-ready"
 
-# 2. Окружение: Wayland-бэкенд пока рассчитан на Cinnamon; на X11 подходит
-#    любой EWMH-WM, а адаптер рабочего стола выбирается отдельно.
-if [ "$BACKEND" = wayland ]; then
+# 2. Окружение: Wayland — Cinnamon или wlroots-композитор с Nemo и
+#    wlr-layer-shell; на X11 подходит любой EWMH-WM (Linux), адаптер
+#    рабочего стола выбирается отдельно.
+if [ "$BACKEND" = wayland ] && [ "$DESKTOP" != nemo ]; then
     case "${XDG_CURRENT_DESKTOP:-}" in
-        *Cinnamon*) ;;
+        *KDE*|*kde*|*Plasma*|*plasma*)
+            say "Wayland: в KDE Plasma включите нативный плагин обоев Mintland (Настройки обоев → Mintland) или запустите Nemo как менеджер иконок с MINTLAND_DESKTOP=nemo."
+            ;;
+        *GNOME*|*gnome*|*Ubuntu*|*ubuntu*)
+            say "Wayland: GNOME не поддерживает wlr-layer-shell, поэтому Mintland там не работает (нужен X11 или расширение GNOME Shell)."
+            ;;
         *)
-            say "Wayland-бэкенд Mintland пока поддерживает только Cinnamon (сейчас: ${XDG_CURRENT_DESKTOP:-?})."
-            exit 1
+            say "Wayland: Mintland работает через Nemo на Cinnamon и wlroots-композиторах (sway, labwc, river, wayfire, Hyprland). Установите/запустите nemo-desktop или задайте MINTLAND_DESKTOP=nemo."
             ;;
     esac
+    exit 1
 fi
 if [ "$DESKTOP" = nemo ]; then
     if ! command -v nemo-desktop >/dev/null 2>&1; then
@@ -126,8 +129,10 @@ fi
 # окна нет, иконок не будет никогда — сколько ни жди.
 desk_window_present() {
     if [ "$BACKEND" = wayland ]; then
-        if command -v cinnamon-list-windows >/dev/null 2>&1; then
-            cinnamon-list-windows --json 2>/dev/null | python3 -c '
+        case "${XDG_CURRENT_DESKTOP:-}" in
+            *Cinnamon*)
+                if command -v cinnamon-list-windows >/dev/null 2>&1; then
+                    cinnamon-list-windows --json 2>/dev/null | python3 -c '
 import json, sys
 try:
     data = json.load(sys.stdin)
@@ -144,9 +149,12 @@ def is_nemo(w):
         return False
 sys.exit(0 if any(is_nemo(w) for w in data) else 1)
 ' 2>/dev/null
-        else
-            pgrep -x nemo-desktop >/dev/null
-        fi
+                    return $?
+                fi
+                ;;
+        esac
+        pgrep -x nemo-desktop >/dev/null
+        return $?
     else
         # WM_CLASS не зависит от языка: ищем окно Nemo через EWMH (Xlib).
         python3 - "$DIR" <<'PY' 2>/dev/null
@@ -225,9 +233,23 @@ fi
 #    рабочим столом ДО появления нашего DESKTOP-окна (docs/SAFETY.md),
 #    а generic X11-адаптеры вообще не трогают чужие процессы.
 if [ "$BACKEND" = wayland ]; then
-    pkill -x nemo-desktop 2>/dev/null
-    sleep 1
-    setsid nohup env -u MINTLAND_RUNTIME -u MINTLAND_DATA nemo-desktop >/dev/null 2>&1 < /dev/null &
+    case "${XDG_CURRENT_DESKTOP:-}" in
+        *Cinnamon*)
+            # Cinnamon 6.8/Muffin 6.8: сцена в BOTTOM, поэтому Nemo нужно
+            # перезапустить после появления слоя, чтобы его поверхность
+            # создалась позже и легла выше сцены.
+            pkill -x nemo-desktop 2>/dev/null
+            sleep 1
+            setsid nohup env -u MINTLAND_RUNTIME -u MINTLAND_DATA nemo-desktop >/dev/null 2>&1 < /dev/null &
+            ;;
+        *)
+            # wlroots: сцена в BACKGROUND, Nemo в BOTTOM остаётся выше.
+            # Запускаем Nemo только если его ещё нет.
+            if ! pgrep -x nemo-desktop >/dev/null 2>&1; then
+                setsid nohup env -u MINTLAND_RUNTIME -u MINTLAND_DATA nemo-desktop >/dev/null 2>&1 < /dev/null &
+            fi
+            ;;
+    esac
     NEMO_OK=0
     for _ in $(seq 1 80); do
         if desk_window_present; then

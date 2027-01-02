@@ -2,7 +2,7 @@
 
 > **Document:** stages of making Mintland universal for Debian and other Linux distributions.  
 > **Date:** 01.01.2027.  
-> **Status:** stages 1–4 complete (X11 adapters, local checks, VM tests on Debian 13, v0.7.0 release); v0.8.0 finishes the native XFCE/MATE/KDE integrations (including the KDE plugin and Mint/Ubuntu patches); the full stage 5 for Wayland (GNOME, wlroots, KDE Wayland VM) has not started.
+> **Status:** stages 1–4 complete (X11 adapters, local checks, VM tests on Debian 13, v0.7.0 release); v0.8.0 finishes the native XFCE/MATE/KDE integrations (including the KDE plugin and Mint/Ubuntu patches); Wayland stage 5 started in v0.19.0: generic wlroots adapter (sway/labwc/river/wayfire/Hyprland) with Nemo; the KDE plugin already works in X11/Wayland; GNOME still needs a GNOME Shell extension.
 > **Related:** continuation of [`WAYLAND.md`](WAYLAND.md) after the v0.6.1 release; the current Cinnamon/X11 and Cinnamon/Wayland path is preserved as one of the adapters.
 
 ## 0. Stage order
@@ -532,3 +532,41 @@ front layer load without errors, desktop file create/delete is handled, and
 - **Verified:** the switcher was launched in an isolated Xvfb 1440×900 for all
   categories and both languages; theme cards match the selected category and
   the screenshots are refreshed.
+
+
+## 20. Wayland stage 5, part 1: generic wlroots adapter (02.01.2027, v0.19.0)
+
+- **`adapters/wayland.py`:** Cinnamon specifics (`BOTTOM` scene, `org.Cinnamon.Eval`
+  for raising Nemo and hiding icons, Muffin windows) are enabled only when
+  `XDG_CURRENT_DESKTOP` is Cinnamon. On other wlroots compositors the scene
+  goes to `BACKGROUND` (Nemo in `BOTTOM` stays above without a restart), the
+  front layer goes to `BOTTOM` after Nemo; `org.Cinnamon.Eval` is not called
+  and the OVERLAY icon-toggle button is not created.
+- **`adapters/wayland_windows.py`:** auto-pause window providers: Sway
+  (`swaymsg -t get_tree` — geometry, ≥92% threshold per monitor), Hyprland
+  (`hyprctl -j clients/activewindow` — geometry), other wlroots (labwc, river,
+  wayfire, etc.) — the `mintland-wlr-toplevel` helper via
+  `zwlr_foreign_toplevel_management_v1` (activated/maximized/fullscreen/
+  minimized states, output names; the protocol has no geometry, so pause
+  follows maximized/fullscreen on all monitors).
+- **`native/wayland/`:** vendored `wlr-foreign-toplevel-management` protocol
+  (MIT, wlr-protocols) and `mintland-wlr-toplevel.c`; `debian/rules` builds
+  the helper (Build-Depends: `libwayland-dev`, `pkg-config`) and installs it
+  into `/usr/lib/mintland/bin/`.
+- **`adapters/selection.py` and `wall-on.sh`/`start-layer.sh`/`wall-off.sh`:**
+  Wayland detection no longer requires Cinnamon only: Cinnamon and wlroots
+  compositors with Nemo are supported; `MINTLAND_DESKTOP=nemo` takes priority.
+  KDE Plasma gets a hint about its native wallpaper plugin, GNOME gets a clear
+  message that it has no `wlr-layer-shell`. On Cinnamon Nemo is restarted
+  after the scene; on wlroots a running Nemo is left alone.
+- **README:** clarified that the generic Nemo path is Linux X11 with any
+  EWMH-compatible WM (not BSD/HelloSystem); added the Wayland support matrix
+  (Cinnamon, wlroots + Nemo, KDE plugin, GNOME unsupported) and helper build
+  instructions.
+- **Verified:** nested headless labwc 0.9.3 (1280×720, Nemo Wayland): scene in
+  `BACKGROUND` visible under icons, front layer created and loaded, helper
+  returned windows, maximized window → `pause=1`, close → `pause=0`; nested
+  Sway 1.11: provider returned `focused`, `rect` 1280×695 (≥92% coverage) and
+  fullscreen 1280×720; Hyprland parser checked with mock JSON; unit checks of
+  `detect_desktop` for Cinnamon, labwc, sway, Hyprland, KDE, GNOME; live
+  Cinnamon Wayland regression of layer/front layer/tray/auto-pause.

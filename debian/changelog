@@ -1,3 +1,39 @@
+mintland (0.19.0) unstable; urgency=medium
+
+  * Wayland stage 5, part 1: generic wlroots adapter.
+    - adapters/wayland.py: Cinnamon-specific behavior (BOTTOM layer,
+      org.Cinnamon.Eval raise/hide icons, Muffin window list) is now used
+      only when XDG_CURRENT_DESKTOP is Cinnamon. Other wlroots compositors
+      get the scene in the BACKGROUND layer (Nemo stays above in BOTTOM),
+      front layer in BOTTOM after Nemo, no Cinnamon D-Bus calls.
+    - adapters/wayland_windows.py: auto-pause window providers: Sway
+      (swaymsg -t get_tree, geometry + >=92% per monitor), Hyprland
+      (hyprctl -j clients/activewindow), generic wlroots via
+      zwlr_foreign_toplevel_management_v1 (activated/maximized/fullscreen/
+      minimized states; no geometry, pauses on maximized/fullscreen).
+    - native/wayland/: vendored wlr-foreign-toplevel-management protocol
+      and the small mintland-wlr-toplevel helper (built by debian/rules,
+      needs libwayland-dev at build time, installed into
+      /usr/lib/mintland/bin/).
+    - adapters/selection.py + wall-on.sh/start-layer.sh/wall-off.sh:
+      Wayland desktop detection supports Cinnamon and wlroots compositors
+      (sway, labwc, river, wayfire, Hyprland) with Nemo; KDE Plasma gets a
+      hint about its native wallpaper plugin, GNOME gets a clear message
+      (no wlr-layer-shell). Cinnamon restart ordering kept, wlroots leaves
+      a running Nemo alone.
+  * README/docs: clarified the generic Nemo path as Linux X11 with any
+    EWMH-compatible WM (not a cross-OS/BSD promise), documented the
+    Wayland support matrix (Cinnamon full, wlroots + Nemo, KDE native
+    plugin, GNOME unsupported), updated build instructions and stage 5
+    status.
+  * Verified: nested headless labwc (scene + Nemo icons + auto-pause via
+    helper: maximized -> pause=1, close -> pause=0), nested Sway provider
+    (rect/>=92% and fullscreen), mocked Hyprland parser, live Cinnamon
+    Wayland regression (layer/front/tray, pause, themes), X11 selection
+    unit checks.
+
+ -- Alex <smartor777@gmail.com>  Sat, 02 Jan 2027 19:10:00 +0300
+
 mintland (0.18.4) unstable; urgency=medium
 
   * Switcher: fixed the theme category stack resetting to "Nature" after

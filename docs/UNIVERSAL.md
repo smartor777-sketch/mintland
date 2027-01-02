@@ -2,7 +2,7 @@
 
 > **Документ:** этапы универсализации Mintland для Debian и других дистрибутивов Linux.  
 > **Дата:** 01.01.2027.  
-> **Статус:** этапы 1–4 выполнены (X11-адаптеры, локальные проверки, VM-тесты на Debian 13, релиз v0.7.0); в v0.8.0 доведены нативные интеграции XFCE/MATE/KDE (включая KDE-плагин и патчи для Mint/Ubuntu); полноценный этап 5 для Wayland (GNOME, wlroots, KDE Wayland VM) не начат.
+> **Статус:** этапы 1–4 выполнены (X11-адаптеры, локальные проверки, VM-тесты на Debian 13, релиз v0.7.0); в v0.8.0 доведены нативные интеграции XFCE/MATE/KDE (включая KDE-плагин и патчи для Mint/Ubuntu); этап 5 для Wayland начат в v0.19.0: универсальный wlroots-адаптер (sway/labwc/river/wayfire/Hyprland) с Nemo; KDE-плагин уже работает в X11/Wayland; GNOME остаётся на расширение GNOME Shell.
 > **Связь:** продолжение [`WAYLAND.md`](WAYLAND.md) после релиза v0.6.1; текущий Cinnamon/X11 и Cinnamon/Wayland-путь сохраняется как один из адаптеров.
 
 ## 0. Порядок этапов
@@ -540,3 +540,42 @@ kwin_wayland + plasmashell), QEMU virtio-vga. Для запуска KWin Wayland
 - **Проверено:** переключатель запускался в изолированном Xvfb 1440×900 для
   всех разделов и обоих языков; карточки соответствуют выбранному разделу,
   скриншоты обновлены.
+
+
+## 20. Этап 5 Wayland, часть 1: универсальный wlroots-адаптер (02.01.2027, v0.19.0)
+
+- **`adapters/wayland.py`:** Cinnamon-специфика (сцена в `BOTTOM`, `org.Cinnamon.Eval`
+  для поднятия Nemo/скрытия иконок, окна Muffin) включается только при
+  `XDG_CURRENT_DESKTOP` Cinnamon. На остальных wlroots-композиторах сцена
+  кладётся в `BACKGROUND` (Nemo в `BOTTOM` остаётся выше без перезапуска),
+  передний слой — в `BOTTOM` после Nemo; `org.Cinnamon.Eval` не вызывается,
+  OVERLAY-кнопка скрытия иконок не создаётся.
+- **`adapters/wayland_windows.py`:** провайдеры окон для авто-паузы:
+  Sway (`swaymsg -t get_tree` — геометрия, порог ≥ 92% по монитору),
+  Hyprland (`hyprctl -j clients/activewindow` — геометрия), прочие wlroots
+  (`labwc`, `river`, `wayfire` и др.) — helper `mintland-wlr-toplevel`
+  через `zwlr_foreign_toplevel_management_v1` (состояния
+  `activated/maximized/fullscreen/minimized`, имена выходов; геометрии
+  протокол не отдаёт — пауза по maximized/fullscreen на всех мониторах).
+- **`native/wayland/`:** вендоренный протокол `wlr-foreign-toplevel-management`
+  (MIT, wlr-protocols) и `mintland-wlr-toplevel.c`; `debian/rules` собирает
+  helper (Build-Depends: `libwayland-dev`, `pkg-config`) и кладёт его в
+  `/usr/lib/mintland/bin/`.
+- **`adapters/selection.py` и `wall-on.sh`/`start-layer.sh`/`wall-off.sh`:**
+  Wayland-детект больше не требует только Cinnamon: поддерживаются Cinnamon и
+  wlroots-композиторы с Nemo; `MINTLAND_DESKTOP=nemo` имеет приоритет. В KDE
+  Plasma подсказка про нативный плагин обоев, в GNOME — явное сообщение, что
+  нет `wlr-layer-shell`. На Cinnamon Nemo перезапускается после сцены, на
+  wlroots запущенный Nemo не трогается.
+- **README:** уточнено, что универсальный путь через Nemo — это Linux X11 с
+  любым EWMH-совместимым WM (не BSD/HelloSystem); добавлена матрица Wayland
+  (Cinnamon, wlroots + Nemo, KDE-плагин, GNOME не поддерживается) и инструкция
+  сборки helper'а.
+- **Проверено:** вложенный headless-labwc 0.9.3 (1280×720, Nemo Wayland):
+  сцена в `BACKGROUND` видна под иконками, передний слой создаётся и
+  загружается, helper возвращает окна, максимизированное окно → `pause=1`,
+  закрытие → `pause=0`; вложенный Sway 1.11: провайдер вернул `focused`,
+  `rect` 1280×695 (покрытие ≥ 92%) и fullscreen 1280×720; парсер Hyprland
+  проверен на mock-JSON; модульные проверки `detect_desktop` для Cinnamon,
+  labwc, sway, Hyprland, KDE, GNOME; живой Cinnamon Wayland — регрессия
+  слоя/переднего слоя/трея/авто-паузы.

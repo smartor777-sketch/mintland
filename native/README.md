@@ -157,3 +157,13 @@ systemctl --user restart plasma-plasmashell.service
   авто-пауза, обои восстанавливаются после `wall-off.sh`; для Caja
   проверены иконки на втором мониторе. KDE-плагин и динамическое
   подключение мониторов на лету отдельно не проверялись.
+
+## native/wayland — универсальный wlroots-помощник
+
+В `native/wayland/` лежит вендоренный протокол
+`wlr-foreign-toplevel-management-unstable-v1` (MIT, wlr-protocols) и
+`mintland-wlr-toplevel.c` — helper для авто-паузы на wlroots-композиторах
+(labwc, river, wayfire и др.), где нет `swaymsg`/`hyprctl`. Пакет собирает
+его в `/usr/lib/mintland/bin/mintland-wlr-toplevel`; для сборки из исходников
+нужен `libwayland-dev` (см. `native/wayland/README.md`). На Cinnamon он не
+используется (там окна берутся из `org.cinnamon.Muffin.Debug.ListWindows`).

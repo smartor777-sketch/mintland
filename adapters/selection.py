@@ -68,15 +68,29 @@ def detect_desktop(backend, requested="auto", env=None, processes=None):
     if requested in VALID_DESKTOPS:
         return requested
     env = os.environ if env is None else env
-    if backend == "wayland":
-        # Пока Wayland-бэкенд поддерживает только Cinnamon/Nemo (этап 5
-        # добавит KDE/GNOME/wlroots-адаптеры).
-        return "nemo"
-    if backend != "x11":
-        return "none"
-
     if processes is None:
         processes = running_process_names()
+    if backend == "wayland":
+        # Wayland-сцена рисуется через wlr-layer-shell, иконки — Nemo.
+        # Поддерживаются Cinnamon и wlroots-композиторы (sway, labwc,
+        # river, wayfire, Hyprland) с запущенным/установленным Nemo.
+        # В KDE Plasma свой нативный плагин обоев, в GNOME нет layer-shell.
+        if "nemo-desktop" in processes:
+            return "nemo"
+        desktop = ((env.get("XDG_CURRENT_DESKTOP") or "") + ":" +
+                   (env.get("XDG_SESSION_DESKTOP") or "") + ":" +
+                   (env.get("DESKTOP_SESSION") or "")).lower()
+        if "cinnamon" in desktop:
+            return "nemo"
+        wlroots_tokens = ("sway", "labwc", "river", "wayfire", "hyprland")
+        if any(tok in desktop for tok in wlroots_tokens):
+            return "nemo"
+        if env.get("SWAYSOCK") or env.get("HYPRLAND_INSTANCE_SIGNATURE") \
+                or env.get("WAYFIRE_SOCKET"):
+            return "nemo"
+        return "none"
+    if backend != "x11":
+        return "none"
     # 1. По реально запущенному менеджеру иконок.
     if "nemo-desktop" in processes:
         return "nemo"

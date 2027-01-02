@@ -48,20 +48,10 @@ case "$SESSION_TYPE" in
     wayland) BACKEND=wayland ;;
     *) notify_err "Нужна X11- или Wayland-сессия (сейчас: ${SESSION_TYPE:-?})." ;;
 esac
-if [ "$BACKEND" = wayland ]; then
-    case "${XDG_CURRENT_DESKTOP:-}" in
-        *Cinnamon*) ;;
-        *) notify_err "Wayland-бэкенд Mintland пока поддерживает только Cinnamon (сейчас: ${XDG_CURRENT_DESKTOP:-?})." ;;
-    esac
-fi
-
-# Адаптер рабочего стола (nemo/caja/xfce/pcmanfm-qt/none). На Wayland пока
-# только Cinnamon/Nemo; на X11 определяется по процессам/окружению.
+# Адаптер рабочего стола (nemo/caja/xfce/pcmanfm-qt/none). На Wayland
+# поддерживаются Cinnamon и wlroots-композиторы через Nemo; на X11 —
+# по процессам/окружению. Явный MINTLAND_DESKTOP имеет приоритет.
 detect_desktop() {
-    if [ "$BACKEND" = wayland ]; then
-        echo nemo
-        return
-    fi
     if [ -f "$DIR/adapters/selection.py" ]; then
         python3 "$DIR/adapters/selection.py" "$BACKEND" 2>/dev/null || true
     fi
@@ -70,6 +60,19 @@ DESKTOP="$(detect_desktop)"
 [ -n "$DESKTOP" ] || DESKTOP=none
 export MINTLAND_DESKTOP="$DESKTOP"
 
+if [ "$BACKEND" = wayland ] && [ "$DESKTOP" != nemo ]; then
+    case "${XDG_CURRENT_DESKTOP:-}" in
+        *KDE*|*kde*|*Plasma*|*plasma*)
+            notify_err "Wayland: в KDE Plasma включите нативный плагин обоев Mintland (Настройки обоев → Mintland) или запустите Nemo с MINTLAND_DESKTOP=nemo."
+            ;;
+        *GNOME*|*gnome*|*Ubuntu*|*ubuntu*)
+            notify_err "Wayland: GNOME не поддерживает wlr-layer-shell; нужен X11 или расширение GNOME Shell."
+            ;;
+        *)
+            notify_err "Wayland: Mintland работает через Nemo на Cinnamon и wlroots-композиторах (sway, labwc, river, wayfire, Hyprland). Установите/запустите nemo-desktop или задайте MINTLAND_DESKTOP=nemo."
+            ;;
+    esac
+fi
 if [ "$BACKEND" = x11 ]; then
     case "$DESKTOP" in
         nemo|xfce|caja) ;;

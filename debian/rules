@@ -6,9 +6,10 @@
 override_dh_auto_build:
 	mkdir -p bin
 	cc -O2 -Wall $(CPPFLAGS) $(CFLAGS) deskwall.c -lX11 -lXext -o bin/deskwall
+	cc -O2 -Wall $(CPPFLAGS) $(CFLAGS) native/wayland/mintland-wlr-toplevel.c native/wayland/wlr-foreign-toplevel-protocol.c $$(pkg-config --cflags --libs wayland-client) -o bin/mintland-wlr-toplevel
 
 override_dh_auto_clean:
-	rm -f bin/deskwall
+	rm -f bin/deskwall bin/mintland-wlr-toplevel
 
 override_dh_fixperms:
 	dh_fixperms
@@ -19,3 +20,4 @@ override_dh_fixperms:
 	chmod 755 debian/mintland/usr/lib/mintland/*.sh
 	chmod 755 debian/mintland/usr/lib/mintland/mintland-kde-helper.py
 	chmod 755 debian/mintland/usr/lib/mintland/bin/deskwall
+	chmod 755 debian/mintland/usr/lib/mintland/bin/mintland-wlr-toplevel

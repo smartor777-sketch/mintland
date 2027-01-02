@@ -34,10 +34,6 @@ BACKEND=x11
 
 # Адаптер рабочего стола (для решения, нужно ли перезапускать Nemo).
 detect_desktop() {
-    if [ "$BACKEND" = wayland ]; then
-        echo nemo
-        return
-    fi
     if [ -f "$DIR/adapters/selection.py" ]; then
         python3 "$DIR/adapters/selection.py" "$BACKEND" 2>/dev/null || true
     fi

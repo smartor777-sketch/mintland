@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
-# adapters/wayland.py — Wayland-адаптер Mintland (Cinnamon 6.8+ / Muffin 6.7.5+).
+# adapters/wayland.py — Wayland-адаптер Mintland.
 #
-# Пока поддерживает только связку Cinnamon + Nemo: сцена в слое BOTTOM
-# через wlr-layer-shell, nemo-desktop перезапускается после появления сцены,
-# авто-пауза — через org.cinnamon.Muffin.Debug.ListWindows.
-# Универсальные Wayland-адаптеры (wlroots/KDE/GNOME) — отдельный этап 5.
+# Сцена рисуется через wlr-layer-shell, иконки — Nemo (gvfs-метаданные).
+# Cinnamon 6.8+ / Muffin 6.7.5+: сцена в BOTTOM, Nemo перезапускается после
+# появления сцены, авто-пауза — org.cinnamon.Muffin.Debug.ListWindows,
+# скрытие иконок — org.Cinnamon.Eval.
+# Другие wlroots-композиторы (sway, labwc, river, wayfire, Hyprland):
+# сцена в BACKGROUND (Nemo в BOTTOM остаётся выше), передний слой — BOTTOM
+# после Nemo; авто-пауза — провайдеры из wayland_windows.py; Cinnamon Eval
+# не используется. KDE Plasma использует нативный плагин, GNOME не
+# поддерживает wlr-layer-shell.
 
 import json
 import os
@@ -14,11 +19,12 @@ import time
 
 from .base import DesktopAdapter, Platform, covers_desktop_rect
 from .icons_nemo import NemoIcons
+from .wayland_windows import detect_compositor, list_windows
 
 
 class WaylandNemoDesktop(DesktopAdapter):
     id = "nemo"
-    label = "Nemo (Cinnamon/Wayland)"
+    label = "Nemo (Wayland)"
     icon_process = "nemo-desktop"
     supports_toggle_icons = False
     supports_button_hole = False
@@ -42,6 +48,8 @@ class WaylandPlatform(Platform):
 
     def __init__(self, desktop=None):
         super().__init__(desktop or WaylandNemoDesktop())
+        self.compositor = detect_compositor()
+        self.is_cinnamon = self.compositor == "cinnamon"
         self._layer_shell = None
         self._button_overlays = {}
         self._windows_cache = None
@@ -76,8 +84,16 @@ class WaylandPlatform(Platform):
                 monitor = display.get_primary_monitor() or display.get_monitor(0)
         is_front = bool(getattr(host, "is_front", False))
         ns = "mintland-front" if is_front else "mintland-wall"
+        # На Cinnamon фоновая поверхность BACKGROUND закрыта
+        # cinnamon-background-daemon, поэтому сцена в BOTTOM. На остальных
+        # wlroots-композиторах сцена в BACKGROUND (под Nemo), а передний
+        # слой — в BOTTOM (выше Nemo, но ниже обычных окон).
+        if self.is_cinnamon or is_front:
+            layer = layershell.LAYER_BOTTOM
+        else:
+            layer = layershell.LAYER_BACKGROUND
         ls.init_for_window(host.win)
-        ls.set_layer(host.win, layershell.LAYER_BOTTOM)
+        ls.set_layer(host.win, layer)
         ls.set_namespace(host.win, ns)
         ls.set_keyboard_mode(host.win, layershell.KEYBOARD_NONE)
         ls.set_exclusive_zone(host.win, -1)
@@ -87,8 +103,10 @@ class WaylandPlatform(Platform):
         if monitor is not None:
             ls.set_monitor(host.win, monitor)
         self._layer_shell = ls
-        host._log("layer=bottom namespace=%s monitor=%s" %
-                  (ns, getattr(host, "index", 0)))
+        layer_name = "bottom" if layer == layershell.LAYER_BOTTOM else "background"
+        host._log("layer=%s namespace=%s monitor=%s compositor=%s" %
+                  (layer_name, ns, getattr(host, "index", 0),
+                   self.compositor))
 
     def configure_geometry(self, host, monitor, geom):
         # Размер задаёт композитор по якорям; move() на Wayland не работает.
@@ -128,13 +146,18 @@ class WaylandPlatform(Platform):
             pass
 
     def on_layer_ready(self, layer):
-        """Поднять наши окна, а затем иконки Nemo над ними.
+        """Поднять наши окна, а затем иконки Nemo над ними (Cinnamon).
 
-        После hotplug новая поверхность слоя создаётся позже поверхности
-        Nemo и иначе перекрыла бы иконки на новом мониторе. Поднимаем свои
-        окна (чтобы они были выше фонового демона), затем окна Nemo.
-        Опускать свои окна нельзя — Muffin уводит их под фон.
+        На остальных композиторах сцена в BACKGROUND, а Nemo — в BOTTOM,
+        поэтому порядок не требует org.Cinnamon.Eval.
         """
+        if not self.is_cinnamon:
+            try:
+                layer._log("layer-ready compositor=%s (generic layer order)" %
+                           self.compositor)
+            except Exception:
+                pass
+            return
         pid = os.getpid()
         nemo_pid = self._nemo_pid() or 0
         script = (
@@ -244,9 +267,13 @@ class WaylandPlatform(Platform):
 
         return [0, 0, mw, mh]
 
-    @staticmethod
-    def _list_windows():
-        """Список окон Cinnamon/Muffin: D-Bus, при ошибке — CLI."""
+    def _list_windows(self):
+        """Список окон: Cinnamon/Muffin или провайдер композитора."""
+        if not self.is_cinnamon:
+            try:
+                return list_windows(self.compositor)
+            except Exception:
+                return []
         try:
             import gi
             from gi.repository import Gio, GLib
@@ -305,11 +332,16 @@ class WaylandPlatform(Platform):
             if wtype in skip_types:
                 return False
             rect = win.get("frame-rect")
-            if not isinstance(rect, (list, tuple)) or len(rect) < 4:
-                return False
-            s = host.scale or 1
-            phys = [float(v) * s for v in rect[:4]]
-            return covers_desktop_rect(phys, host.monitor_rect())
+            if isinstance(rect, (list, tuple)) and len(rect) >= 4:
+                s = host.scale or 1
+                phys = [float(v) * s for v in rect[:4]]
+                if covers_desktop_rect(phys, host.monitor_rect()):
+                    return True
+            # Универсальный wlroots-провайдер (zwlr_foreign_toplevel) не
+            # отдаёт геометрию, но сообщает maximized/fullscreen.
+            if win.get("fullscreen") or win.get("maximized"):
+                return True
+            return False
         return False
 
     def layer_input_rects(self, host):
@@ -340,9 +372,10 @@ class WaylandPlatform(Platform):
             pass
         return None
 
-    @classmethod
-    def _set_nemo_visible(cls, visible):
-        pid = cls._nemo_pid()
+    def _set_nemo_visible(self, visible):
+        if not self.is_cinnamon:
+            return False
+        pid = self._nemo_pid()
         if not pid:
             return False
         method = "show" if visible else "hide"
@@ -388,6 +421,11 @@ class WaylandPlatform(Platform):
                     pass
 
     def apply_desktop_input(self, host):
+        # OVERLAY-кнопка с org.Cinnamon.Eval имеет смысл только на Cinnamon;
+        # на остальных композиторах не создаём мёртвую кнопку.
+        if not self.is_cinnamon:
+            self._destroy_button_overlay()
+            return
         layers = list(getattr(host, "layers", None) or [host])
         active = set()
         windows = None

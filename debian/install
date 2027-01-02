@@ -9,6 +9,7 @@ wall-on.sh usr/lib/mintland/
 wall-off.sh usr/lib/mintland/
 start-layer.sh usr/lib/mintland/
 bin/deskwall usr/lib/mintland/bin/
+bin/mintland-wlr-toplevel usr/lib/mintland/bin/
 prototype usr/share/mintland/
 docs/theme-*.gif usr/share/mintland/docs/
 docs/switcher-*.png usr/share/mintland/docs/
