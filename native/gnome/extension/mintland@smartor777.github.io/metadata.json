@@ -1,0 +1,8 @@
+{
+  "uuid": "mintland@smartor777.github.io",
+  "name": "Mintland",
+  "description": "Desktop scene behind GNOME desktop icons for Mintland (experimental).",
+  "shell-version": ["45", "46", "47", "48", "49", "50"],
+  "url": "https://github.com/smartor777-sketch/mintland",
+  "version": 1
+}

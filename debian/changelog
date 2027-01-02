@@ -1,3 +1,37 @@
+mintland (0.20.0) unstable; urgency=medium
+
+  * Wayland stage 5, part 2: experimental GNOME Shell extension.
+    - native/gnome/extension/mintland@smartor777.github.io: GNOME 45+ ESM
+      extension launches mintland-gnome-host.py through Meta.WaylandClient,
+      keeps scene windows maximized on each monitor, below Desktop Icons NG
+      (DING) and above the GNOME background, hidden from the window list and
+      overview, hides actors in overview, and writes per-monitor auto-pause
+      flags + workareas to ~/.cache/mintland/gnome-pause.json. Marker
+      ~/.cache/mintland/gnome-on starts/stops the scene via wall-on/off.sh.
+    - adapters/gnome.py + adapters/icons_gnome.py: GNOME platform (normal
+      transparent window with empty input region instead of layer-shell),
+      icons from metadata::nautilus-icon-position with the DING 120x106 grid
+      over the monitor workarea (Home/Trash and unsaved files), pause from the
+      extension JSON; front layer and icon-toggle button disabled on GNOME.
+    - adapters/__init__.py + adapters/selection.py + themehost.py: GNOME
+      Wayland selects GnomePlatform; 'gnome' added to desktop choices;
+      supports_front_layer=False honored by poll_front.
+    - wall-on.sh / wall-off.sh / start-layer.sh: GNOME branch uses the
+      gnome-on marker, waits for ready with a hint to enable the extension,
+      and stops the host on wall-off without touching Nemo. The marker is
+      removed before killing an existing themehost so the extension cannot
+      respawn it and race with ready-file cleanup on restart.
+    - mintland-gnome-host.py installed into /usr/lib/mintland/; extension
+      installed into /usr/share/gnome-shell/extensions/; Suggests gnome-shell
+      and gnome-shell-extension-desktop-icons-ng; native/gnome docs.
+  * Verified in a Debian 13 VM (GNOME Shell 48.7 Wayland, DING 48.1, QEMU
+    1280x800): wall-on launches scene through the extension, night/forest
+    scene visible under Home/Trash/file icons, live theme switch, fullscreen
+    window -> pause=1 and close -> pause=0, wall-off stops themehost and
+    wall-on restarts it. README/docs updated for the GNOME support matrix.
+
+ -- Alex <smartor777@gmail.com>  Sat, 02 Jan 2027 20:45:00 +0300
+
 mintland (0.19.0) unstable; urgency=medium
 
   * Wayland stage 5, part 1: generic wlroots adapter.

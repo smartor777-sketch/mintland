@@ -40,6 +40,11 @@ detect_desktop() {
 }
 DESKTOP="$(detect_desktop)"
 [ -n "$DESKTOP" ] || DESKTOP=none
+GNOMERUN="${XDG_CACHE_HOME:-$HOME/.cache}/mintland"
+if [ "$BACKEND" = wayland ] && [ "$DESKTOP" = gnome ]; then
+    # Расширение GNOME Shell само остановит themehost, увидев снятый маркер.
+    rm -f "$GNOMERUN/gnome-on" "$GNOMERUN/gnome-pause.json" "$GNOMERUN/ready" 2>/dev/null || true
+fi
 
 nemo_window_present() {
     python3 - "$DIR" <<'PY' 2>/dev/null

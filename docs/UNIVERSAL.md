@@ -2,7 +2,7 @@
 
 > **Документ:** этапы универсализации Mintland для Debian и других дистрибутивов Linux.  
 > **Дата:** 01.01.2027.  
-> **Статус:** этапы 1–4 выполнены (X11-адаптеры, локальные проверки, VM-тесты на Debian 13, релиз v0.7.0); в v0.8.0 доведены нативные интеграции XFCE/MATE/KDE (включая KDE-плагин и патчи для Mint/Ubuntu); этап 5 для Wayland начат в v0.19.0: универсальный wlroots-адаптер (sway/labwc/river/wayfire/Hyprland) с Nemo; KDE-плагин уже работает в X11/Wayland; GNOME остаётся на расширение GNOME Shell.
+> **Статус:** этапы 1–4 выполнены (X11-адаптеры, локальные проверки, VM-тесты на Debian 13, релиз v0.7.0); в v0.8.0 доведены нативные интеграции XFCE/MATE/KDE (включая KDE-плагин и патчи для Mint/Ubuntu); этап 5 для Wayland начат в v0.19.0: универсальный wlroots-адаптер (sway/labwc/river/wayfire/Hyprland) с Nemo; KDE-плагин уже работает в X11/Wayland; в v0.20.0 добавлено экспериментальное расширение GNOME Shell (проверено в VM Debian 13 / GNOME 48.7).
 > **Связь:** продолжение [`WAYLAND.md`](WAYLAND.md) после релиза v0.6.1; текущий Cinnamon/X11 и Cinnamon/Wayland-путь сохраняется как один из адаптеров.
 
 ## 0. Порядок этапов
@@ -579,3 +579,41 @@ kwin_wayland + plasmashell), QEMU virtio-vga. Для запуска KWin Wayland
   проверен на mock-JSON; модульные проверки `detect_desktop` для Cinnamon,
   labwc, sway, Hyprland, KDE, GNOME; живой Cinnamon Wayland — регрессия
   слоя/переднего слоя/трея/авто-паузы.
+
+
+## 21. Этап 5 Wayland, часть 2: расширение GNOME Shell (02.01.2027, v0.20.0)
+
+- **`native/gnome/extension/mintland@smartor777.github.io`:** ESM-расширение
+  GNOME Shell 45+ (проверено на 48.7). Запускает `mintland-gnome-host.py`
+  через `Meta.WaylandClient`, получает окна сцены, максимизирует и ставит их
+  на монитор, скрывает из списка окон и обзора, опускает под окна DING
+  (`Desktop Icons N`) и следит за порядком; при показе обзора прячет актёры.
+  Авто-пауза: по фокусному окну считает перекрытие ≥ 92% монитора или
+  maximized/fullscreen и пишет `{"pause":[...],"workareas":[...]}` в
+  `~/.cache/mintland/gnome-pause.json`.
+- **`adapters/gnome.py` + `adapters/icons_gnome.py`:** `GnomePlatform`
+  (обычное прозрачное окно с пустой input-областью, без layer-shell,
+  `supports_front_layer=False`), иконки DING из
+  `metadata::nautilus-icon-position` и сетка 120×106+4 по рабочей области
+  (Home/Trash и файлы без координат). Передний слой и кнопка скрытия иконок
+  на GNOME отключены.
+- **`mintland-gnome-host.py`:** обёртка-`exec` для `themehost.py
+  --backend wayland --desktop gnome` с путями `/usr/share/mintland` и
+  `~/.cache/mintland`.
+- **Скрипты/выбор:** `selection.py` на Wayland определяет GNOME как `gnome`;
+  `wall-on.sh` создаёт маркер `gnome-on` и ждёт `ready` (подсказка включить
+  расширение, если не запустилось); `wall-off.sh` снимает маркер и расширение
+  останавливает процесс; `start-layer.sh` поддерживает маркер.
+- **Пакет:** расширение ставится в `/usr/share/gnome-shell/extensions/`,
+  `mintland-gnome-host.py` — в `/usr/lib/mintland/`, в Suggests добавлены
+  `gnome-shell` и `gnome-shell-extension-desktop-icons-ng`.
+- **Проверено в VM:** Debian 13 (trixie), GNOME Shell 48.7 Wayland, DING 48.1,
+  QEMU 1280×800. После включения расширения (тестовый dconf-сетап, не код
+  Mintland) `wall-on.sh` → расширение запускает host → сцена night/forest
+  видна под иконками Home/Trash/файлов, иконки кликабельны (окно сцены с
+  пустой input-областью), смена темы на лету работает; полноэкранное
+  GTK-окно → `pause=1`, закрытие → `pause=0`; `wall-off.sh` → процессов
+  themehost нет, `wall-on.sh` снова поднимает сцену.
+- **Ограничения:** GNOME 45+ Wayland; нужно включить расширение Mintland и
+  иметь DING; мультимонитор не проверялся; передний слой/кнопка иконок
+  отключены. Hyprland live-проверка и мультимонитор KDE/gnome — дальше.

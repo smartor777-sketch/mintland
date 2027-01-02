@@ -18,6 +18,7 @@ export MINTLAND_RUNTIME="$RUN"
 mkdir -p "$RUN"
 PIDF="$RUN/wall.pid"
 LOG="$RUN/wall.log"
+GNOMERUN="${XDG_CACHE_HOME:-$HOME/.cache}/mintland"
 
 say() { notify-send -a Mintland "Mintland" "$1" 2>/dev/null || true; }
 
@@ -72,6 +73,9 @@ fi
 
 # 0. Очистка возможного зависшего состояния (осиротевшие окна от предыдущего запуска)
 #    Исключаем текущий процесс, чтобы не убить самого себя при тестировании из терминала.
+#    Сначала снимаем gnome-on: иначе расширение GNOME Shell успеет перезапустить
+#    themehost между kill и удалением маркера, а мы затем сотрём его ready.
+rm -f "$GNOMERUN/gnome-on" "$GNOMERUN/ready" 2>/dev/null || true
 for pid in /proc/[0-9]*; do
   p=$(basename "$pid")
   [ "$p" = "$$" ] && continue
@@ -94,7 +98,7 @@ rm -f "$RUN/nemo-ready"
 # 2. Окружение: Wayland — Cinnamon или wlroots-композитор с Nemo и
 #    wlr-layer-shell; на X11 подходит любой EWMH-WM (Linux), адаптер
 #    рабочего стола выбирается отдельно.
-if [ "$BACKEND" = wayland ] && [ "$DESKTOP" != nemo ]; then
+if [ "$BACKEND" = wayland ] && [ "$DESKTOP" != nemo ] && [ "$DESKTOP" != gnome ]; then
     case "${XDG_CURRENT_DESKTOP:-}" in
         *KDE*|*kde*|*Plasma*|*plasma*)
             say "Wayland: в KDE Plasma включите нативный плагин обоев Mintland (Настройки обоев → Mintland) или запустите Nemo как менеджер иконок с MINTLAND_DESKTOP=nemo."
@@ -165,6 +169,32 @@ sys.exit(0 if window_present_by_class(["nemo-desktop", "Nemo-desktop"]) else 1)
 PY
     fi
 }
+
+# GNOME Wayland: сцену запускает GNOME Shell расширение Mintland через
+# Meta.WaylandClient. Мы только выставляем маркер gnome-on и ждём ready.
+if [ "$BACKEND" = wayland ] && [ "$DESKTOP" = gnome ]; then
+    mkdir -p "$GNOMERUN"
+    LOG="$GNOMERUN/wall.log"
+    : > "$LOG"
+    rm -f "$GNOMERUN/ready" "$GNOMERUN/gnome-pause.json"
+    touch "$GNOMERUN/gnome-on"
+    LAYER_OK=0
+    for _ in $(seq 1 100); do
+        if [ -f "$GNOMERUN/ready" ] && pgrep -f 'mintland/themehost\.py' >/dev/null 2>&1; then
+            LAYER_OK=1
+            break
+        fi
+        sleep 0.25
+    done
+    if [ "$LAYER_OK" != 1 ]; then
+        rm -f "$GNOMERUN/gnome-on"
+        say "Wayland/GNOME: сцена не запустилась. Включите расширение «Mintland» в приложении «Расширения» (gnome-extensions enable mintland@smartor777.github.io) и повторите — см. $LOG"
+        exit 1
+    fi
+    echo "== $(date '+%F %T') started (GNOME Shell extension) ==" >> "$LOG"
+    say "Слой включён (GNOME Shell расширение)."
+    exit 0
+fi
 
 # На X11 Nemo должен владеть рабочим столом ДО появления нашего DESKTOP-окна.
 if [ "$BACKEND" = x11 ] && [ "$DESKTOP" = nemo ]; then

@@ -2,7 +2,7 @@
 
 > **Document:** stages of making Mintland universal for Debian and other Linux distributions.  
 > **Date:** 01.01.2027.  
-> **Status:** stages 1–4 complete (X11 adapters, local checks, VM tests on Debian 13, v0.7.0 release); v0.8.0 finishes the native XFCE/MATE/KDE integrations (including the KDE plugin and Mint/Ubuntu patches); Wayland stage 5 started in v0.19.0: generic wlroots adapter (sway/labwc/river/wayfire/Hyprland) with Nemo; the KDE plugin already works in X11/Wayland; GNOME still needs a GNOME Shell extension.
+> **Status:** stages 1–4 complete (X11 adapters, local checks, VM tests on Debian 13, v0.7.0 release); v0.8.0 finishes the native XFCE/MATE/KDE integrations (including the KDE plugin and Mint/Ubuntu patches); Wayland stage 5 started in v0.19.0: generic wlroots adapter (sway/labwc/river/wayfire/Hyprland) with Nemo; the KDE plugin already works in X11/Wayland; v0.20.0 adds an experimental GNOME Shell extension (tested in a Debian 13 / GNOME 48.7 VM).
 > **Related:** continuation of [`WAYLAND.md`](WAYLAND.md) after the v0.6.1 release; the current Cinnamon/X11 and Cinnamon/Wayland path is preserved as one of the adapters.
 
 ## 0. Stage order
@@ -570,3 +570,41 @@ front layer load without errors, desktop file create/delete is handled, and
   fullscreen 1280×720; Hyprland parser checked with mock JSON; unit checks of
   `detect_desktop` for Cinnamon, labwc, sway, Hyprland, KDE, GNOME; live
   Cinnamon Wayland regression of layer/front layer/tray/auto-pause.
+
+
+## 21. Wayland stage 5, part 2: GNOME Shell extension (02.01.2027, v0.20.0)
+
+- **`native/gnome/extension/mintland@smartor777.github.io`:** GNOME Shell 45+
+  ESM extension (tested on 48.7). It launches `mintland-gnome-host.py` via
+  `Meta.WaylandClient`, takes the scene windows, maximizes and places them on
+  each monitor, hides them from the window list and overview, lowers them under
+  DING windows (`Desktop Icons N`) and keeps the stacking order; hides the
+  actors while the overview is shown. Auto-pause: from the focused window it
+  computes ≥92% monitor coverage or maximized/fullscreen and writes
+  `{"pause":[...],"workareas":[...]}` to `~/.cache/mintland/gnome-pause.json`.
+- **`adapters/gnome.py` + `adapters/icons_gnome.py`:** `GnomePlatform` (a normal
+  transparent window with an empty input region, no layer-shell,
+  `supports_front_layer=False`), DING icons from `metadata::nautilus-icon-position`
+  and the 120×106+4 grid over the work area (Home/Trash and files without saved
+  coordinates). Front layer and icon-toggle button are disabled on GNOME.
+- **`mintland-gnome-host.py`:** an `exec` wrapper for `themehost.py
+  --backend wayland --desktop gnome` with `/usr/share/mintland` and
+  `~/.cache/mintland` paths.
+- **Scripts/selection:** `selection.py` detects GNOME Wayland as `gnome`;
+  `wall-on.sh` writes the `gnome-on` marker and waits for `ready` (with a hint
+  to enable the extension if it did not start); `wall-off.sh` removes the
+  marker and the extension stops the process; `start-layer.sh` supports the
+  marker.
+- **Package:** the extension is installed into `/usr/share/gnome-shell/extensions/`,
+  `mintland-gnome-host.py` into `/usr/lib/mintland/`, and Suggests gained
+  `gnome-shell` and `gnome-shell-extension-desktop-icons-ng`.
+- **Verified in a VM:** Debian 13 (trixie), GNOME Shell 48.7 Wayland, DING
+  48.1, QEMU 1280×800. After enabling the extension (test dconf setup, not
+  Mintland code) `wall-on.sh` → the extension launches the host → night/forest
+  scene visible under Home/Trash/file icons, icons clickable (scene window has
+  an empty input region), live theme switching works; fullscreen GTK window →
+  `pause=1`, close → `pause=0`; `wall-off.sh` leaves no themehost process,
+  `wall-on.sh` brings the scene back.
+- **Limitations:** GNOME 45+ Wayland; the Mintland extension must be enabled
+  and DING installed; multi-monitor not tested; front layer/icon button
+  disabled. Live Hyprland test and KDE/GNOME multi-monitor are next.

@@ -632,6 +632,11 @@ class ThemeHost:
     def poll_front(self):
         if self._cleaned:
             return True
+        if not getattr(self.platform, "supports_front_layer", True):
+            if self.front_layers:
+                self._destroy_front_layers()
+            self._front_wait_t0 = None
+            return True
         if not self.front_enabled:
             if self.front_layers:
                 self._destroy_front_layers()
@@ -1636,7 +1641,7 @@ def main():
     ap.add_argument("--backend", choices=("auto", "x11", "wayland"),
                     default="auto", help="платформенный бэкенд (по умолчанию auto)")
     ap.add_argument("--desktop",
-                    choices=("auto", "nemo", "caja", "xfce", "pcmanfm-qt", "none"),
+                    choices=("auto", "nemo", "caja", "xfce", "pcmanfm-qt", "gnome", "none"),
                     default="auto", help="адаптер рабочего стола (по умолчанию auto)")
     args = ap.parse_args()
 

@@ -167,3 +167,12 @@ systemctl --user restart plasma-plasmashell.service
 его в `/usr/lib/mintland/bin/mintland-wlr-toplevel`; для сборки из исходников
 нужен `libwayland-dev` (см. `native/wayland/README.md`). На Cinnamon он не
 используется (там окна берутся из `org.cinnamon.Muffin.Debug.ListWindows`).
+
+
+## native/gnome — расширение GNOME Shell (экспериментально)
+
+`native/gnome/extension/mintland@smartor777.github.io` — расширение GNOME
+Shell 45+ (проверено на Debian 13 / GNOME 48.7 Wayland с Desktop Icons NG
+48.1). Пакет ставит его в `/usr/share/gnome-shell/extensions/`; пользователь
+включает расширение **Mintland** в приложении «Расширения». Подробности,
+архитектура и ограничения — в [`gnome/README.md`](gnome/README.md).

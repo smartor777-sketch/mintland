@@ -38,8 +38,11 @@ def detect_backend(requested="auto"):
 def make_platform(backend, requested_desktop="auto"):
     """Создать Platform для backend с выбранным адаптером рабочего стола."""
     if backend == "wayland":
+        from .wayland_windows import detect_compositor
+        if detect_compositor() == "gnome":
+            from .gnome import GnomePlatform
+            return GnomePlatform()
         from .wayland import WaylandPlatform
-        # Wayland-адаптер пока единственный: Cinnamon/Nemo.
         return WaylandPlatform()
     if backend != "x11":
         raise ValueError("неизвестный backend: %s" % backend)

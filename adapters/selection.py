@@ -12,7 +12,7 @@ import sys
 
 
 VALID_BACKENDS = ("x11", "wayland")
-VALID_DESKTOPS = ("nemo", "caja", "xfce", "pcmanfm-qt", "none")
+VALID_DESKTOPS = ("nemo", "caja", "xfce", "pcmanfm-qt", "gnome", "none")
 
 
 def detect_backend_env(env=None):
@@ -71,15 +71,22 @@ def detect_desktop(backend, requested="auto", env=None, processes=None):
     if processes is None:
         processes = running_process_names()
     if backend == "wayland":
-        # Wayland-сцена рисуется через wlr-layer-shell, иконки — Nemo.
-        # Поддерживаются Cinnamon и wlroots-композиторы (sway, labwc,
-        # river, wayfire, Hyprland) с запущенным/установленным Nemo.
-        # В KDE Plasma свой нативный плагин обоев, в GNOME нет layer-shell.
-        if "nemo-desktop" in processes:
-            return "nemo"
+        # Cinnamon и wlroots-композиторы (sway, labwc, river, wayfire,
+        # Hyprland) работают через Nemo + wlr-layer-shell.
+        # GNOME — через GNOME Shell расширение Mintland (Meta.WaylandClient).
+        # KDE Plasma использует нативный плагин обоев, но с Nemo тоже
+        # может работать как generic-путь.
         desktop = ((env.get("XDG_CURRENT_DESKTOP") or "") + ":" +
                    (env.get("XDG_SESSION_DESKTOP") or "") + ":" +
                    (env.get("DESKTOP_SESSION") or "")).lower()
+        if "gnome" in desktop or "ubuntu" in desktop:
+            return "gnome"
+        if "kde" in desktop or "plasma" in desktop:
+            if "nemo-desktop" in processes:
+                return "nemo"
+            return "none"
+        if "nemo-desktop" in processes:
+            return "nemo"
         if "cinnamon" in desktop:
             return "nemo"
         wlroots_tokens = ("sway", "labwc", "river", "wayfire", "hyprland")

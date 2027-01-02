@@ -60,13 +60,20 @@ DESKTOP="$(detect_desktop)"
 [ -n "$DESKTOP" ] || DESKTOP=none
 export MINTLAND_DESKTOP="$DESKTOP"
 
+if [ "$BACKEND" = wayland ] && [ "$DESKTOP" = gnome ]; then
+    GRUN="${XDG_CACHE_HOME:-$HOME/.cache}/mintland"
+    mkdir -p "$GRUN"
+    rm -f "$GRUN/ready"
+    touch "$GRUN/gnome-on"
+    exit 0
+fi
 if [ "$BACKEND" = wayland ] && [ "$DESKTOP" != nemo ]; then
     case "${XDG_CURRENT_DESKTOP:-}" in
         *KDE*|*kde*|*Plasma*|*plasma*)
             notify_err "Wayland: в KDE Plasma включите нативный плагин обоев Mintland (Настройки обоев → Mintland) или запустите Nemo с MINTLAND_DESKTOP=nemo."
             ;;
         *GNOME*|*gnome*|*Ubuntu*|*ubuntu*)
-            notify_err "Wayland: GNOME не поддерживает wlr-layer-shell; нужен X11 или расширение GNOME Shell."
+            notify_err "Wayland: GNOME не поддерживает wlr-layer-shell; включите расширение GNOME Shell Mintland."
             ;;
         *)
             notify_err "Wayland: Mintland работает через Nemo на Cinnamon и wlroots-композиторах (sway, labwc, river, wayfire, Hyprland). Установите/запустите nemo-desktop или задайте MINTLAND_DESKTOP=nemo."

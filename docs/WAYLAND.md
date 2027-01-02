@@ -31,10 +31,19 @@
   KDE Plasma Wayland использует нативный плагин обоев `native/kde`, а GNOME
   не поддерживает `wlr-layer-shell` (нужно расширение GNOME Shell). Проверено
   во вложенных headless labwc/Sway и на живом Cinnamon Wayland.
+- **GNOME Shell расширение (02.01.2027, v0.20.0).** `native/gnome/extension`
+  (GNOME 45+, проверено на Debian 13 / GNOME 48.7 Wayland + DING 48.1):
+  расширение запускает `mintland-gnome-host.py` через `Meta.WaylandClient`,
+  держит окна сцены под иконками DING, пишет `gnome-pause.json` для
+  авто-паузы; `wall-on.sh`/`wall-off.sh` управляют маркером `gnome-on`.
+  Иконки — из `metadata::nautilus-icon-position` + сетка DING; передний слой
+  и кнопка скрытия иконок на GNOME отключены. Расширение нужно включить
+  пользователю в приложении «Расширения» (Mintland не вызывает gsettings/dconf).
 - **Ограничения.** Cinnamon 6.8+ / Muffin 6.7.5+ — полный путь; wlroots с
   Nemo — сцена, иконки, авто-пауза (без кнопки скрытия иконок; generic
   `zwlr_foreign_toplevel` не отдаёт геометрию — пауза по состояниям на всех
-  мониторах); KDE Plasma — отдельный плагин; GNOME не поддерживается.
+  мониторах); KDE Plasma — отдельный плагин; GNOME — экспериментальное
+  расширение (нужно включить; мультимонитор не проверялся).
 - **Проверено на этой машине** (Cinnamon 6.8.7, Muffin 6.8.9, Nemo 6.8.7, Wayland): сцена видна под иконками; цикл `wall-on.sh` → `wall-off.sh` → `wall-on.sh`; смена темы meadow → pixelroom на лету; авто-пауза при развёрнутом OpenCode и возобновление при сворачивании; отсутствие ошибок в `run/wall.log`. X11-путь сохранён и проверен отдельно.
 
 ## Содержание

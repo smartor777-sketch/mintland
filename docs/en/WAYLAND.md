@@ -31,10 +31,19 @@
   KDE Plasma Wayland uses the native `native/kde` wallpaper plugin, and GNOME
   has no `wlr-layer-shell` (a GNOME Shell extension is required). Verified in
   nested headless labwc/Sway and on live Cinnamon Wayland.
+- **GNOME Shell extension (02.01.2027, v0.20.0).** `native/gnome/extension`
+  (GNOME 45+, tested on Debian 13 / GNOME 48.7 Wayland + DING 48.1): the
+  extension launches `mintland-gnome-host.py` via `Meta.WaylandClient`, keeps
+  scene windows under DING icons and writes `gnome-pause.json` for auto-pause;
+  `wall-on.sh`/`wall-off.sh` control the `gnome-on` marker. Icons come from
+  `metadata::nautilus-icon-position` + the DING grid; the front layer and
+  icon-toggle button are disabled on GNOME. The user must enable the extension
+  in the Extensions app (Mintland never calls gsettings/dconf).
 - **Limitations.** Cinnamon 6.8+ / Muffin 6.7.5+ — full path; wlroots with
   Nemo — scene, icons, auto-pause (no icon-toggle button; generic
   `zwlr_foreign_toplevel` carries no geometry, so state-based pause affects
-  all monitors); KDE Plasma — separate plugin; GNOME unsupported.
+  all monitors); KDE Plasma — separate plugin; GNOME — experimental extension
+  (must be enabled; multi-monitor not tested).
 - **Verified on this machine** (Cinnamon 6.8.7, Muffin 6.8.9, Nemo 6.8.7, Wayland): the scene is visible underneath the icons; `wall-on.sh` → `wall-off.sh` → `wall-on.sh` cycle; live theme switch meadow → pixelroom; auto-pause with a maximized OpenCode window and resume on minimize; no errors in `run/wall.log`. The X11 path is preserved and checked separately.
 
 ## Contents
