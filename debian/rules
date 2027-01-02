@@ -6,7 +6,7 @@
 override_dh_auto_build:
 	mkdir -p bin
 	cc -O2 -Wall $(CPPFLAGS) $(CFLAGS) deskwall.c -lX11 -lXext -o bin/deskwall
-	cc -O2 -Wall $(CPPFLAGS) $(CFLAGS) native/wayland/mintland-wlr-toplevel.c native/wayland/wlr-foreign-toplevel-protocol.c $$(pkg-config --cflags --libs wayland-client) -o bin/mintland-wlr-toplevel
+	cc -O2 -Wall $(CPPFLAGS) $(CFLAGS) native/wayland/mintland-wlr-toplevel.c native/wayland/wlr-foreign-toplevel-protocol.c native/wayland/xdg-output-protocol.c $$(pkg-config --cflags --libs wayland-client) -o bin/mintland-wlr-toplevel
 
 override_dh_auto_clean:
 	rm -f bin/deskwall bin/mintland-wlr-toplevel

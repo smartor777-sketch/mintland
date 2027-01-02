@@ -39,11 +39,28 @@
   `metadata::nautilus-icon-position` + the DING grid; the front layer and
   icon-toggle button are disabled on GNOME. The user must enable the extension
   in the Extensions app (package `gnome-shell-extension-prefs`, may not be installed by default) or with `gnome-extensions enable mintland@smartor777.github.io` (Mintland never calls gsettings/dconf).
+- **Multi-monitor on wlroots and in the KDE plugin (03.01.2027, v0.21.0).**
+  `mintland-wlr-toplevel` now reads both `wl_output` and `zxdg_output_manager_v1`
+  (vendored `xdg-output-unstable-v1`) and prints
+  `{"windows":[...],"outputs":[{"name","x","y","width","height"}]}` with logical
+  output geometry. For generic wlroots (labwc/river/wayfire), when the active
+  window is maximized/fullscreen, `WaylandPlatform.should_pause` maps the
+  window outputs to the layer monitor geometry and pauses only the active
+  window's monitor (falls back to all monitors if outputs are unavailable).
+  The KDE plugin helper selects the containment of its own screen
+  (`lastScreen`/screen index from QML), so each monitor keeps its own icon
+  positions and Folder View grid. Verified: nested labwc with two headless
+  outputs 1280×720+1280×720 — helper reports HEADLESS-1 (1280,0) and
+  HEADLESS-2 (0,0), a maximized window on output 0 gives `pause[m0]=1` while
+  `m1` stays active; a KDE helper unit test with two containments
+  (`lastScreen=0/1`) returns different positions for screens 0/1.
 - **Limitations.** Cinnamon 6.8+ / Muffin 6.7.5+ — full path; wlroots with
   Nemo — scene, icons, auto-pause (no icon-toggle button; generic
-  `zwlr_foreign_toplevel` carries no geometry, so state-based pause affects
-  all monitors); KDE Plasma — separate plugin; GNOME — experimental extension
-  (must be enabled; multi-monitor not tested).
+  `zwlr_foreign_toplevel` carries no window geometry, maximized/fullscreen pause
+  is attached to the output via `xdg-output`, all monitors if outputs are
+  unavailable); KDE Plasma — separate plugin (multi-monitor via per-screen
+  containment); GNOME — experimental extension (must be enabled; multi-monitor
+  not tested).
 - **Verified on this machine** (Cinnamon 6.8.7, Muffin 6.8.9, Nemo 6.8.7, Wayland): the scene is visible underneath the icons; `wall-on.sh` → `wall-off.sh` → `wall-on.sh` cycle; live theme switch meadow → pixelroom; auto-pause with a maximized OpenCode window and resume on minimize; no errors in `run/wall.log`. The X11 path is preserved and checked separately.
 
 ## Contents

@@ -197,16 +197,59 @@ def _config_int(section, key, default):
         return default
 
 
-def grid_cells(screen_w, screen_h):
+def _desktop_containments(sections):
+    """Имена desktop-контейнеров Plasma (по одному на монитор)."""
+    out = []
+    for name, values in sections.items():
+        if not name.startswith("Containments]["):
+            continue
+        rest = name[len("Containments]["):]
+        if "[" in rest:
+            continue
+        if (values.get("location") == "0"
+                and values.get("plugin") == "org.kde.plasma.folder"):
+            out.append(name)
+
+    def sort_key(name):
+        try:
+            return int(name[len("Containments]["):].split("]")[0])
+        except (TypeError, ValueError):
+            return 999999
+    out.sort(key=sort_key)
+    return out
+
+
+def select_containment(sections, screen_index=0):
+    """Выбрать containment для монитора screen_index (мультимонитор Plasma).
+
+    Plasma хранит отдельный desktop-containment на экран (lastScreen=0,1,...);
+    при одном экране или отсутствии lastScreen берём единственный/по порядку.
+    """
+    conts = _desktop_containments(sections)
+    if not conts:
+        return None
+    if len(conts) == 1:
+        return conts[0]
+    try:
+        idx = int(screen_index)
+    except (TypeError, ValueError):
+        idx = 0
+    for name in conts:
+        vals = sections.get(name, {})
+        if str(vals.get("lastScreen", "")).strip() == str(idx):
+            return name
+    for name in conts:
+        vals = sections.get(name, {})
+        for key in ("screen", "monitor", "screenIndex"):
+            if str(vals.get(key, "")).strip() == str(idx):
+                return name
+    return conts[min(max(0, idx), len(conts) - 1)]
+
+
+def grid_cells(screen_w, screen_h, screen_index=0):
     """Размер ячейки и число ячеек в полосе (как FolderView.qml)."""
     sections = read_plasma_config()
-    cont = None
-    for name, values in sections.items():
-        if name.startswith("Containments][") and "[" not in name[len("Containments]["):]:
-            if (values.get("location") == "0"
-                    and values.get("plugin") == "org.kde.plasma.folder"):
-                cont = name
-                break
+    cont = select_containment(sections, screen_index)
     if cont is None:
         return None
     values = sections.get(cont, {})
@@ -256,15 +299,16 @@ def _cell_to_rect(index, arrangement, per_stripe, cell_w, cell_h):
     return [x, y, int(round(x + cell_w)), int(round(y + cell_h))]
 
 
-def plasma_icons(screen_w, screen_h):
-    """Прямоугольники иконок Plasma для текущего рабочего стола.
+def plasma_icons(screen_w, screen_h, screen_index=0):
+    """Прямоугольники иконок Plasma для текущего рабочего стола/монитора.
 
     Если в positions= уже есть ручные позиции (sortMode=-1), берём их;
     остальные иконки занимают первые свободные ячейки. Если positions
     пуст (свежий рабочий стол / сортировка), раскладываем все иконки по
-    штатной сетке Folder View.
+    штатной сетке Folder View. На мультимониторе выбирается containment
+    своего экрана (lastScreen/screen_index).
     """
-    grid = grid_cells(screen_w, screen_h)
+    grid = grid_cells(screen_w, screen_h, screen_index)
     if grid is None:
         return []
     values = grid["values"]
@@ -352,11 +396,13 @@ def parse_screen_args():
         scale = float(sys.argv[3])
         vx = int(sys.argv[4]) if len(sys.argv) > 4 else 0
         vy = int(sys.argv[5]) if len(sys.argv) > 5 else 0
+        idx = int(sys.argv[6]) if len(sys.argv) > 6 else 0
         if w > 0 and h > 0 and scale > 0:
-            return w, h, scale, vx, vy
+            return w, h, scale, vx, vy, idx
     except (ValueError, IndexError):
         pass
-    return _fallback_monitor()
+    w, h, scale, vx, vy = _fallback_monitor()
+    return w, h, scale, vx, vy, 0
 
 
 def workarea(screen_w, screen_h, scale, vx, vy):
@@ -389,11 +435,11 @@ def workarea(screen_w, screen_h, scale, vx, vy):
 
 
 def main():
-    screen_w, screen_h, scale, vx, vy = parse_screen_args()
+    screen_w, screen_h, scale, vx, vy, screen_index = parse_screen_args()
     base = data_dir()
     state = read_theme_state(base) or {
         "theme": "", "html_path": "", "params": {}, "lang": "en"}
-    icons = plasma_icons(screen_w, screen_h)
+    icons = plasma_icons(screen_w, screen_h, screen_index)
     out = dict(state)
     out.update({
         "icons": icons,

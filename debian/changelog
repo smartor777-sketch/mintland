@@ -1,3 +1,30 @@
+mintland (0.21.0) unstable; urgency=medium
+
+  * Wayland stage 5, part 3: multi-monitor on wlroots and KDE Plasma.
+    - native/wayland/mintland-wlr-toplevel.c: helper now also reads wl_output
+      + zxdg_output_manager_v1 (vendored xdg-output protocol) and prints
+      {"windows":[...],"outputs":[{"name","x","y","width","height"}]} with
+      logical output geometry.
+    - adapters/wayland_windows.py: shared cached helper state for toplevels
+      and outputs; wayland_outputs() exposes output names/geometry.
+    - adapters/wayland.py: on generic wlroots (labwc/river/wayfire/etc.)
+      maximized/fullscreen auto-pause is now mapped to the active window's
+      output via xdg-output geometry/name, so only that monitor pauses; if
+      outputs are unavailable it falls back to pausing all monitors.
+    - native/kde/mintland-kde-helper.py + main.qml: per-monitor containment
+      selection (lastScreen/screenIndex) for Plasma multi-monitor positions
+      and grid; QML passes Screen index. Single-monitor configs unchanged.
+  * README/docs updated for multi-monitor behavior and helper output schema.
+  * Verified: nested labwc with two headless outputs (1280x720+1280x720):
+      helper reports HEADLESS-1 at 1280,0 and HEADLESS-2 at 0,0; maximized
+      GTK window on output 0 -> pause[m0]=1 only, m1 stays active; KDE helper
+      unit test with two containments (lastScreen=0/1) returned different
+      positions per screen; KDE VM (Debian 13 / Plasma 6.3.6 Wayland,
+      1280x800) single-monitor plugin regression after install: night scene
+      and icon position render, no plugin errors; existing single-monitor
+      labwc/wlroots test still passes.
+ -- Alex <smartor777@gmail.com>  Sun, 03 Jan 2027 11:30:00 +0300
+
 mintland (0.20.1) unstable; urgency=medium
 
   * README/docs: GNOME section now explicitly says that the Mintland GNOME

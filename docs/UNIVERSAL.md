@@ -618,3 +618,32 @@ kwin_wayland + plasmashell), QEMU virtio-vga. Для запуска KWin Wayland
   (приложение «Расширения» / пакет `gnome-shell-extension-prefs` или
   `gnome-extensions enable mintland@smartor777.github.io`) и иметь DING; мультимонитор не проверялся; передний слой/кнопка иконок
   отключены. Hyprland live-проверка и мультимонитор KDE/gnome — дальше.
+
+
+## 22. Этап 5 Wayland, часть 3: мультимонитор wlroots и KDE-плагина (03.01.2027, v0.21.0)
+
+- **`native/wayland/`:** вендоренный `xdg-output-unstable-v1` (wayland-protocols);
+  helper `mintland-wlr-toplevel` печатает объект
+  `{"windows":[...],"outputs":[{"name","x","y","width","height"}]}` —
+  `wl_output` + `zxdg_output_manager_v1` дают логические позиции/размеры и
+  имена выходов.
+- **`adapters/wayland_windows.py`:** общий кеш состояния helper'а (окна +
+  выходы) на 0.8 с; `wayland_outputs()`; окна `zwlr_foreign_toplevel` содержат
+  `outputs`.
+- **`adapters/wayland.py`:** для generic wlroots при maximized/fullscreen
+  активного окна выходы окна сопоставляются с логической геометрией монитора
+  слоя (`Gdk.Monitor.get_geometry()`); пауза ставится только на мониторе
+  активного окна; при отсутствии данных — на всех (как раньше).
+- **KDE Plasma:** `mintland-kde-helper.py` выбирает containment экрана по
+  `lastScreen`/`screenIndex` (QML передаёт индекс из `Qt.application.screens`
+  и `Screen.name`/virtualX/Y); `grid_cells`/`plasma_icons` работают с
+  выбранным containment. Мультимониторные конфиги получают свои позиции и
+  сетку Folder View на каждый экран.
+- **Проверено:** вложенный labwc 0.9.3 с двумя headless-выходами (1280×720
+  каждый, `WLR_HEADLESS_OUTPUTS=2`): helper показывает HEADLESS-1 (1280,0) и
+  HEADLESS-2 (0,0); тема night на двух слоях; максимизированное GTK-окно на
+  выходе 0 → `pause[m0]=1`, `m1` не на паузе. KDE helper: synthetic appletsrc
+  с двумя desktop-containments (`lastScreen=0/1`) и разными `positions=`
+  возвращает разные прямоугольники для экранов 0 и 1. KDE VM (Debian 13,
+  Plasma 6.3.6 Wayland, 1280×800): после установки 0.21.0 одиночный монитор —
+  плагин рисует night под иконкой Test1.txt, ошибок плагина нет.

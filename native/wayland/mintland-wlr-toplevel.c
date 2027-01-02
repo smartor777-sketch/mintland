@@ -19,11 +19,19 @@
 #include <stdint.h>
 #include <wayland-client.h>
 #include "wlr-foreign-toplevel-client-protocol.h"
+#include "xdg-output-client-protocol.h"
 
 struct output_info {
     struct wl_list link;
     struct wl_output *wl;
+    struct zxdg_output_v1 *xdg;
     char *name;
+    int32_t x, y;
+    int32_t mode_w, mode_h;
+    int32_t scale;
+    int32_t transform;
+    int32_t logical_x, logical_y, logical_w, logical_h;
+    int has_logical;
 };
 
 struct toplevel_info {
@@ -40,6 +48,7 @@ struct toplevel_info {
 static struct wl_list outputs;
 static struct wl_list toplevels;
 static struct zwlr_foreign_toplevel_manager_v1 *manager;
+static struct zxdg_output_manager_v1 *xdg_output_manager;
 static int protocol_supported;
 
 static void output_name(void *data, struct wl_output *wl, const char *name)
@@ -54,13 +63,21 @@ static void output_geometry(void *data, struct wl_output *wl, int32_t x,
                             int32_t y, int32_t pw, int32_t ph, int32_t subpixel,
                             const char *make, const char *model, int32_t transform)
 {
-    (void)data; (void)wl; (void)x; (void)y; (void)pw; (void)ph;
-    (void)subpixel; (void)make; (void)model; (void)transform;
+    struct output_info *o = data;
+    (void)wl; (void)pw; (void)ph; (void)subpixel; (void)make; (void)model;
+    o->x = x;
+    o->y = y;
+    o->transform = transform;
 }
 static void output_mode(void *data, struct wl_output *wl, uint32_t flags,
                         int32_t w, int32_t h, int32_t refresh)
 {
-    (void)data; (void)wl; (void)flags; (void)w; (void)h; (void)refresh;
+    struct output_info *o = data;
+    (void)wl; (void)refresh;
+    if (flags & WL_OUTPUT_MODE_CURRENT) {
+        o->mode_w = w;
+        o->mode_h = h;
+    }
 }
 static void output_done(void *data, struct wl_output *wl)
 {
@@ -68,7 +85,10 @@ static void output_done(void *data, struct wl_output *wl)
 }
 static void output_scale(void *data, struct wl_output *wl, int32_t factor)
 {
-    (void)data; (void)wl; (void)factor;
+    struct output_info *o = data;
+    (void)wl;
+    if (factor > 0)
+        o->scale = factor;
 }
 static void output_description(void *data, struct wl_output *wl,
                                const char *description)
@@ -197,6 +217,54 @@ static const struct zwlr_foreign_toplevel_manager_v1_listener mgr_listener = {
     .finished = mgr_finished,
 };
 
+static void xdg_logical_position(void *data, struct zxdg_output_v1 *xdg,
+                                 int32_t x, int32_t y)
+{
+    struct output_info *o = data;
+    (void)xdg;
+    o->logical_x = x;
+    o->logical_y = y;
+}
+
+static void xdg_logical_size(void *data, struct zxdg_output_v1 *xdg,
+                             int32_t w, int32_t h)
+{
+    struct output_info *o = data;
+    (void)xdg;
+    if (w > 0 && h > 0) {
+        o->logical_w = w;
+        o->logical_h = h;
+        o->has_logical = 1;
+    }
+}
+
+static void xdg_done(void *data, struct zxdg_output_v1 *xdg)
+{
+    (void)data; (void)xdg;
+}
+
+static void xdg_name(void *data, struct zxdg_output_v1 *xdg, const char *name)
+{
+    struct output_info *o = data;
+    (void)xdg;
+    free(o->name);
+    o->name = name ? strdup(name) : NULL;
+}
+
+static void xdg_description(void *data, struct zxdg_output_v1 *xdg,
+                            const char *description)
+{
+    (void)data; (void)xdg; (void)description;
+}
+
+static const struct zxdg_output_v1_listener xdg_output_listener = {
+    .logical_position = xdg_logical_position,
+    .logical_size = xdg_logical_size,
+    .done = xdg_done,
+    .name = xdg_name,
+    .description = xdg_description,
+};
+
 static void registry_global(void *data, struct wl_registry *registry,
                             uint32_t name, const char *interface,
                             uint32_t version)
@@ -208,12 +276,18 @@ static void registry_global(void *data, struct wl_registry *registry,
                                    &zwlr_foreign_toplevel_manager_v1_interface, v);
         zwlr_foreign_toplevel_manager_v1_add_listener(manager, &mgr_listener, NULL);
         protocol_supported = 1;
+    } else if (strcmp(interface, zxdg_output_manager_v1_interface.name) == 0) {
+        uint32_t v = version < 3 ? version : 3;
+        xdg_output_manager = wl_registry_bind(
+            registry, name, &zxdg_output_manager_v1_interface, v);
     } else if (strcmp(interface, wl_output_interface.name) == 0) {
         uint32_t v = version < 4 ? version : 4;
         struct output_info *o = calloc(1, sizeof(*o));
         if (!o)
             return;
         o->wl = wl_registry_bind(registry, name, &wl_output_interface, v);
+        o->scale = 1;
+        o->transform = 0;
         wl_list_insert(&outputs, &o->link);
         if (v >= 4)
             wl_output_add_listener(o->wl, &output_listener, o);
@@ -280,11 +354,19 @@ int main(void)
         wl_display_disconnect(display);
         return 3;
     }
-    /* Первый roundtrip — первичные события toplevel/handle и имена выходов. */
+    if (xdg_output_manager) {
+        struct output_info *oi;
+        wl_list_for_each(oi, &outputs, link) {
+            oi->xdg = zxdg_output_manager_v1_get_xdg_output(
+                xdg_output_manager, oi->wl);
+            zxdg_output_v1_add_listener(oi->xdg, &xdg_output_listener, oi);
+        }
+    }
+    /* Первый roundtrip — первичные события toplevel/handle, xdg-output и имена выходов. */
     wl_display_roundtrip(display);
     wl_display_roundtrip(display);
 
-    putchar('[');
+    fputs("{\"windows\":[", stdout);
     int first = 1;
     struct toplevel_info *t;
     wl_list_for_each(t, &toplevels, link) {
@@ -323,7 +405,32 @@ int main(void)
         }
         fputs("]}", stdout);
     }
-    puts("]");
+    fputs("],\"outputs\":[", stdout);
+    int first_out = 1;
+    struct output_info *o;
+    wl_list_for_each(o, &outputs, link) {
+        int scale = o->scale > 0 ? o->scale : 1;
+        int lx = o->x, ly = o->y;
+        int lw = o->mode_w / scale;
+        int lh = o->mode_h / scale;
+        if (o->transform == 1 || o->transform == 3) {
+            int tmp = lw; lw = lh; lh = tmp;
+        }
+        if (o->has_logical) {
+            lx = o->logical_x;
+            ly = o->logical_y;
+            lw = o->logical_w;
+            lh = o->logical_h;
+        }
+        if (!first_out)
+            putchar(',');
+        first_out = 0;
+        fputs("{\"name\":", stdout);
+        print_json_string(o->name);
+        printf(",\"x\":%d,\"y\":%d,\"width\":%d,\"height\":%d}",
+               lx, ly, lw, lh);
+    }
+    puts("]}");
     fflush(stdout);
     wl_display_disconnect(display);
     return 0;

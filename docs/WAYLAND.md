@@ -39,11 +39,27 @@
   Иконки — из `metadata::nautilus-icon-position` + сетка DING; передний слой
   и кнопка скрытия иконок на GNOME отключены. Расширение нужно включить
   пользователю в приложении «Расширения» (пакет `gnome-shell-extension-prefs`, может отсутствовать по умолчанию) или командой `gnome-extensions enable mintland@smartor777.github.io` (Mintland не вызывает gsettings/dconf).
+- **Мультимонитор на wlroots и в KDE-плагине (03.01.2027, v0.21.0).**
+  `mintland-wlr-toplevel` теперь читает и `wl_output`, и `zxdg_output_manager_v1`
+  (вендоренный `xdg-output-unstable-v1`) и печатает объект
+  `{"windows":[...],"outputs":[{"name","x","y","width","height"}]}` с
+  логической геометрией выходов. `WaylandPlatform.should_pause` для generic
+  wlroots (labwc/river/wayfire) при maximized/fullscreen активного окна
+  сопоставляет выходы окна с геометрией монитора слоя и ставит паузу только
+  на мониторе активного окна (если выходы недоступны — на всех). В KDE-плагине
+  helper выбирает containment своего экрана (`lastScreen`/индекс экрана из QML),
+  поэтому у каждого монитора свои позиции иконок и сетка Folder View.
+  Проверено: вложенный labwc с двумя headless-выходами 1280×720+1280×720 —
+  helper отдаёт HEADLESS-1 (1280,0) и HEADLESS-2 (0,0), максимизированное окно
+  на выходе 0 даёт `pause[m0]=1`, `m1` остаётся активным; unit-тест KDE helper
+  с двумя containments (`lastScreen=0/1`) даёт разные позиции для экранов 0/1.
 - **Ограничения.** Cinnamon 6.8+ / Muffin 6.7.5+ — полный путь; wlroots с
   Nemo — сцена, иконки, авто-пауза (без кнопки скрытия иконок; generic
-  `zwlr_foreign_toplevel` не отдаёт геометрию — пауза по состояниям на всех
-  мониторах); KDE Plasma — отдельный плагин; GNOME — экспериментальное
-  расширение (нужно включить; мультимонитор не проверялся).
+  `zwlr_foreign_toplevel` не отдаёт геометрию окна, пауза по
+  maximized/fullscreen привязана к выходу через `xdg-output`, при отсутствии
+  выходов — на всех мониторах); KDE Plasma — отдельный плагин (мультимонитор
+  через containment экрана); GNOME — экспериментальное расширение (нужно
+  включить; мультимонитор не проверялся).
 - **Проверено на этой машине** (Cinnamon 6.8.7, Muffin 6.8.9, Nemo 6.8.7, Wayland): сцена видна под иконками; цикл `wall-on.sh` → `wall-off.sh` → `wall-on.sh`; смена темы meadow → pixelroom на лету; авто-пауза при развёрнутом OpenCode и возобновление при сворачивании; отсутствие ошибок в `run/wall.log`. X11-путь сохранён и проверен отдельно.
 
 ## Содержание

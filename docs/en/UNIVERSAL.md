@@ -609,3 +609,31 @@ front layer load without errors, desktop file create/delete is handled, and
   (Extensions app / `gnome-shell-extension-prefs` or
   `gnome-extensions enable mintland@smartor777.github.io`) and DING installed; multi-monitor not tested; front layer/icon button
   disabled. Live Hyprland test and KDE/GNOME multi-monitor are next.
+
+
+## 22. Wayland stage 5, part 3: multi-monitor for wlroots and the KDE plugin (03.01.2027, v0.21.0)
+
+- **`native/wayland/`:** vendored `xdg-output-unstable-v1` (wayland-protocols);
+  the `mintland-wlr-toplevel` helper prints
+  `{"windows":[...],"outputs":[{"name","x","y","width","height"}]}` — `wl_output`
+  + `zxdg_output_manager_v1` provide logical positions/sizes and output names.
+- **`adapters/wayland_windows.py`:** shared helper state cache (windows +
+  outputs) for 0.8 s; `wayland_outputs()`; `zwlr_foreign_toplevel` windows carry
+  `outputs`.
+- **`adapters/wayland.py`:** for generic wlroots, on a maximized/fullscreen
+  active window the window outputs are matched against the layer monitor's
+  logical geometry (`Gdk.Monitor.get_geometry()`); only the active window's
+  monitor pauses; without output data all monitors pause (as before).
+- **KDE Plasma:** `mintland-kde-helper.py` selects the screen containment by
+  `lastScreen`/`screenIndex` (QML passes the index from `Qt.application.screens`
+  and `Screen.name`/virtualX/Y); `grid_cells`/`plasma_icons` use that
+  containment. Multi-monitor configs get their own icon positions and Folder
+  View grid per screen.
+- **Verified:** nested labwc 0.9.3 with two headless outputs (1280×720 each,
+  `WLR_HEADLESS_OUTPUTS=2`): helper reports HEADLESS-1 (1280,0) and HEADLESS-2
+  (0,0); night theme on two layers; a maximized GTK window on output 0 gives
+  `pause[m0]=1` while `m1` stays active. KDE helper: a synthetic appletsrc with
+  two desktop containments (`lastScreen=0/1`) and different `positions=`
+  returns different rectangles for screens 0 and 1. KDE VM (Debian 13, Plasma
+  6.3.6 Wayland, 1280×800): after installing 0.21.0, single-monitor plugin
+  renders night under the Test1.txt icon with no plugin errors.

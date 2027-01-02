@@ -18,9 +18,11 @@ import json
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 _FOREIGN_UNSUPPORTED = False
+_FOREIGN_CACHE = {"ts": 0.0, "windows": [], "outputs": []}
 
 
 def detect_compositor(env=None):
@@ -176,34 +178,67 @@ def _wlr_toplevel_binary():
     return shutil.which("mintland-wlr-toplevel")
 
 
-def _foreign_toplevel_windows(env=None):
-    """Универсальный wlroots-провайдер через zwlr_foreign_toplevel."""
+def _foreign_state(env=None):
+    """Окна и выходы wlroots-композитора через mintland-wlr-toplevel.
+
+    Один вызов helper'а даёт и zwlr_foreign_toplevel (окна), и wl_output
+    (имена/логическая геометрия выходов) для привязки паузы к монитору.
+    Результат кешируется на 0.8 с, чтобы не запускать helper на каждый
+    вызов should_pause/проверку кнопок.
+    """
     global _FOREIGN_UNSUPPORTED
+    empty = {"windows": [], "outputs": []}
     if _FOREIGN_UNSUPPORTED:
-        return []
+        return empty
+    now = time.monotonic()
+    if _FOREIGN_CACHE["windows"] or _FOREIGN_CACHE["outputs"]:
+        if now - _FOREIGN_CACHE["ts"] < 0.8:
+            return _FOREIGN_CACHE
     helper = _wlr_toplevel_binary()
     if not helper:
         _FOREIGN_UNSUPPORTED = True
-        return []
+        return empty
     try:
         proc = subprocess.run([helper], capture_output=True, text=True,
                               timeout=2.0, env=env)
     except Exception:
-        return []
+        return empty
     if proc.returncode == 3:
-        # Композитор не поддерживает протокол — больше не дёргаем helper.
         _FOREIGN_UNSUPPORTED = True
-        return []
+        return empty
     if proc.returncode != 0:
-        return []
+        return empty
     try:
         data = json.loads(proc.stdout)
     except Exception:
-        return []
-    if not isinstance(data, list):
-        return []
+        return empty
+    windows = []
+    outputs = []
+    if isinstance(data, dict):
+        windows = data.get("windows")
+        outputs = data.get("outputs")
+        if not isinstance(windows, list):
+            windows = []
+        if not isinstance(outputs, list):
+            outputs = []
+    elif isinstance(data, list):
+        windows = data
+    _FOREIGN_CACHE.update({"ts": now, "windows": windows,
+                           "outputs": outputs})
+    return _FOREIGN_CACHE
+
+
+def wayland_outputs(env=None):
+    """Выходы wlroots-композитора: [{name,x,y,width,height}] (лог. px)."""
+    state = _foreign_state(env)
+    return [o for o in state.get("outputs", []) if isinstance(o, dict)]
+
+
+def _foreign_toplevel_windows(env=None):
+    """Универсальный wlroots-провайдер через zwlr_foreign_toplevel."""
+    state = _foreign_state(env)
     result = []
-    for item in data:
+    for item in state.get("windows", []):
         if not isinstance(item, dict):
             continue
         states = set(item.get("states") or [])
@@ -239,3 +274,5 @@ def reset_cache():
     """Сбросить кэш неподдерживаемого протокола (для тестов)."""
     global _FOREIGN_UNSUPPORTED
     _FOREIGN_UNSUPPORTED = False
+    _FOREIGN_CACHE.update({"ts": 0.0, "windows": [], "outputs": []})
+_FOREIGN_CACHE = {"ts": 0.0, "windows": [], "outputs": []}

@@ -26,9 +26,19 @@ WallpaperItem {
     readonly property real screenScale: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
     readonly property int screenVX: Screen.virtualX
     readonly property int screenVY: Screen.virtualY
+    readonly property int screenIndex: {
+        let screens = Qt.application.screens || [];
+        for (let i = 0; i < screens.length; ++i) {
+            if (screens[i].name === Screen.name &&
+                    screens[i].virtualX === Screen.virtualX &&
+                    screens[i].virtualY === Screen.virtualY)
+                return i;
+        }
+        return 0;
+    }
     readonly property string helperCommand: "python3 " + root.helperPath +
         " " + root.screenW + " " + root.screenH + " " + root.screenScale +
-        " " + root.screenVX + " " + root.screenVY
+        " " + root.screenVX + " " + root.screenVY + " " + root.screenIndex
 
     property var info: null
     property bool pageReady: false

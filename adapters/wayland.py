@@ -19,7 +19,8 @@ import time
 
 from .base import DesktopAdapter, Platform, covers_desktop_rect
 from .icons_nemo import NemoIcons
-from .wayland_windows import detect_compositor, list_windows
+from .wayland_windows import (detect_compositor, list_windows,
+                              wayland_outputs)
 
 
 class WaylandNemoDesktop(DesktopAdapter):
@@ -338,8 +339,30 @@ class WaylandPlatform(Platform):
                 if covers_desktop_rect(phys, host.monitor_rect()):
                     return True
             # Универсальный wlroots-провайдер (zwlr_foreign_toplevel) не
-            # отдаёт геометрию, но сообщает maximized/fullscreen.
+            # отдаёт геометрию, но сообщает maximized/fullscreen и выходы
+            # (outputs). Если выходы известны и совпали с монитором слоя —
+            # пауза только на мониторе активного окна; иначе — на всех.
             if win.get("fullscreen") or win.get("maximized"):
+                names = win.get("outputs") or []
+                if names:
+                    try:
+                        m = host._gdk_monitor()
+                        if m is not None:
+                            g = m.get_geometry()
+                            want = (int(g.x), int(g.y),
+                                    int(g.width), int(g.height))
+                            for out in wayland_outputs():
+                                try:
+                                    rect = (int(out.get("x", 0)),
+                                            int(out.get("y", 0)),
+                                            int(out.get("width", 0)),
+                                            int(out.get("height", 0)))
+                                except (TypeError, ValueError):
+                                    continue
+                                if rect == want:
+                                    return bool(out.get("name") in names)
+                    except Exception:
+                        pass
                 return True
             return False
         return False
