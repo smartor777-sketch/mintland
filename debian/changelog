@@ -1,3 +1,13 @@
+mintland (0.18.1) unstable; urgency=medium
+
+  * Front layer: removed the rectangular outline strokes around icons from
+    prototype/front.html (they looked like thin frames around desktop icons,
+    especially in the Night / Fireflies theme). The optional front layer now
+    draws only subtle corner sparkles and drifting motes; input region stays
+    empty (click-through).
+
+ -- Alex <smartor777@gmail.com>  Sat, 02 Jan 2027 16:55:00 +0300
+
 mintland (0.18.0) unstable; urgency=medium
 
   * Performance, stage 2 (static baking / adaptive quality):

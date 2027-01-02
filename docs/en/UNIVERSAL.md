@@ -444,13 +444,13 @@ normal windows. Its input region is empty, so clicks, right-click on the
 desktop and icon drag-and-drop pass through to Nemo/desktop. The layer receives
 the same `icons` rectangles, theme, language and pause messages; new and moved
 icons are picked up automatically. The demo page `prototype/front.html` draws
-soft outlines/sparkles around icons and drifting motes. On Wayland it is
+sparkles around icons and drifting motes. On Wayland it is
 created after Nemo restarts (`run/nemo-ready` marker) and stays in the `BOTTOM`
 layer; hotplug recreates it.
 
 Verified live on Cinnamon Wayland (eDP-1 150%, 1280×720 logical): the layer is
 created with the `mintland-front` namespace; screenshots with the layer on show
-golden outlines/sparkles around icons and motes above icons; disabling destroys
+sparkles around icons and motes above icons; disabling destroys
 the layer; live toggling works; creating/removing a test desktop file causes no
 errors.
 
