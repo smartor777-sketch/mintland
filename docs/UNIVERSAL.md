@@ -614,6 +614,7 @@ kwin_wayland + plasmashell), QEMU virtio-vga. Для запуска KWin Wayland
   пустой input-областью), смена темы на лету работает; полноэкранное
   GTK-окно → `pause=1`, закрытие → `pause=0`; `wall-off.sh` → процессов
   themehost нет, `wall-on.sh` снова поднимает сцену.
-- **Ограничения:** GNOME 45+ Wayland; нужно включить расширение Mintland и
-  иметь DING; мультимонитор не проверялся; передний слой/кнопка иконок
+- **Ограничения:** GNOME 45+ Wayland; нужно включить расширение Mintland
+  (приложение «Расширения» / пакет `gnome-shell-extension-prefs` или
+  `gnome-extensions enable mintland@smartor777.github.io`) и иметь DING; мультимонитор не проверялся; передний слой/кнопка иконок
   отключены. Hyprland live-проверка и мультимонитор KDE/gnome — дальше.

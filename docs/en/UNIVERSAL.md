@@ -606,5 +606,6 @@ front layer load without errors, desktop file create/delete is handled, and
   `pause=1`, close → `pause=0`; `wall-off.sh` leaves no themehost process,
   `wall-on.sh` brings the scene back.
 - **Limitations:** GNOME 45+ Wayland; the Mintland extension must be enabled
-  and DING installed; multi-monitor not tested; front layer/icon button
+  (Extensions app / `gnome-shell-extension-prefs` or
+  `gnome-extensions enable mintland@smartor777.github.io`) and DING installed; multi-monitor not tested; front layer/icon button
   disabled. Live Hyprland test and KDE/GNOME multi-monitor are next.

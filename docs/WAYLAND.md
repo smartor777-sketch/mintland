@@ -38,7 +38,7 @@
   авто-паузы; `wall-on.sh`/`wall-off.sh` управляют маркером `gnome-on`.
   Иконки — из `metadata::nautilus-icon-position` + сетка DING; передний слой
   и кнопка скрытия иконок на GNOME отключены. Расширение нужно включить
-  пользователю в приложении «Расширения» (Mintland не вызывает gsettings/dconf).
+  пользователю в приложении «Расширения» (пакет `gnome-shell-extension-prefs`, может отсутствовать по умолчанию) или командой `gnome-extensions enable mintland@smartor777.github.io` (Mintland не вызывает gsettings/dconf).
 - **Ограничения.** Cinnamon 6.8+ / Muffin 6.7.5+ — полный путь; wlroots с
   Nemo — сцена, иконки, авто-пауза (без кнопки скрытия иконок; generic
   `zwlr_foreign_toplevel` не отдаёт геометрию — пауза по состояниям на всех

@@ -8,7 +8,9 @@ Mintland работает через небольшое расширение GNO
 
 1. Установите пакет Mintland (`/usr/share/gnome-shell/extensions/mintland@smartor777.github.io`
    и `/usr/lib/mintland/mintland-gnome-host.py` ставятся пакетом).
-2. Включите расширение **Mintland** в приложении «Расширения» или командой
+2. Включите расширение **Mintland** в приложении «Расширения» (пакет
+   `gnome-shell-extension-prefs`; в Debian он не всегда установлен по
+   умолчанию) или командой
    `gnome-extensions enable mintland@smartor777.github.io` (это делает
    пользователь; сам Mintland не вызывает gsettings/dconf).
 3. Включите слой в переключателе Mintland (кнопка «Включить слой»). `wall-on.sh`

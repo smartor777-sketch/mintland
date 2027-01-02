@@ -38,7 +38,7 @@
   `wall-on.sh`/`wall-off.sh` control the `gnome-on` marker. Icons come from
   `metadata::nautilus-icon-position` + the DING grid; the front layer and
   icon-toggle button are disabled on GNOME. The user must enable the extension
-  in the Extensions app (Mintland never calls gsettings/dconf).
+  in the Extensions app (package `gnome-shell-extension-prefs`, may not be installed by default) or with `gnome-extensions enable mintland@smartor777.github.io` (Mintland never calls gsettings/dconf).
 - **Limitations.** Cinnamon 6.8+ / Muffin 6.7.5+ — full path; wlroots with
   Nemo — scene, icons, auto-pause (no icon-toggle button; generic
   `zwlr_foreign_toplevel` carries no geometry, so state-based pause affects

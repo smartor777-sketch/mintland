@@ -1,3 +1,14 @@
+mintland (0.20.1) unstable; urgency=medium
+
+  * README/docs: GNOME section now explicitly says that the Mintland GNOME
+    Shell extension must be enabled once by the user — in the Extensions app
+    (package gnome-shell-extension-prefs, may not be installed by default) or
+    with `gnome-extensions enable mintland@smartor777.github.io` — and that
+    wall-on.sh / "Turn layer on" should be used afterwards.
+  * Packaging: added gnome-shell-extension-prefs to Suggests.
+
+ -- Alex <smartor777@gmail.com>  Sun, 03 Jan 2027 10:20:00 +0300
+
 mintland (0.20.0) unstable; urgency=medium
 
   * Wayland stage 5, part 2: experimental GNOME Shell extension.
