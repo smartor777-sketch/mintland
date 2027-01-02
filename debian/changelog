@@ -1,3 +1,20 @@
+mintland (0.18.4) unstable; urgency=medium
+
+  * Switcher: fixed the theme category stack resetting to "Nature" after
+    show_all() (on startup or when restoring from tray). Starting with the
+    "Old map" or "Pixel room" theme showed the right tab and settings but
+    Nature theme cards; the selected category is now restored after showing.
+  * README.md / README.en.md: refreshed the first four control-panel
+    screenshots (font family/size selector and per-monitor layer scale),
+    broadened the title/introduction to Linux desktops (Debian, Ubuntu,
+    Linux Mint; Cinnamon, XFCE, MATE, KDE), clarified the front-layer
+    description (sparkles and motes, no outlines), and documented the
+    appearance/font controls.
+  * docs/UNIVERSAL.md / docs/en/UNIVERSAL.md: updated front-layer notes and
+    added section 19 about the switcher fix and documentation refresh.
+
+ -- Alex <smartor777@gmail.com>  Sat, 02 Jan 2027 16:45:00 +0300
+
 mintland (0.18.3) unstable; urgency=medium
 
   * About dialog: generalized the first line from "Linux Mint Cinnamon" to

@@ -1049,6 +1049,10 @@ class Switcher(Gtk.Window):
         self._refresh_status()
         if not self._start_hidden:
             self.show_all()
+            # show_all() сбрасывает Gtk.Stack на первую страницу — возвращаем
+            # раздел выбранной темы (иначе при старте со «Старой картой» или
+            # «Пиксельной комнатой» показывались бы карточки «Природы»).
+            self._set_category(self.active_category)
         else:
             self.hide()
         if self._autostart_layer:
@@ -1391,9 +1395,6 @@ class Switcher(Gtk.Window):
         outer.pack_start(self.note_label, False, False, 0)
 
         self._update_font_reset()
-        # show_all() может сбросить Stack на первую страницу — возвращаем
-        # раздел выбранной темы (иначе при старте с «Картой» или «Пиксельной
-        # комнатой» показывались бы карточки «Природы»).
         self._set_category(self.active_category)
 
     def _monitor_label(self, idx):
@@ -2009,6 +2010,7 @@ class Switcher(Gtk.Window):
 
     def _show_window(self):
         self.show_all()
+        self._set_category(self.active_category)
         self.deiconify()
         self.present()
         try:

@@ -1,10 +1,10 @@
 **Русская версия:** [README.md](README.md)
 
-# Mintland — live wallpaper for Linux Mint Cinnamon (X11 and Wayland)
+# Mintland — live wallpaper for Linux desktops (X11 and Wayland)
 
-**Mintland** draws an animated scene underneath the desktop icons. The scene reacts to icon positions, while the icons stay visible and clickable. It works out of the box on Cinnamon: X11 (Nemo icons) and Wayland (Cinnamon 6.8+ / Muffin 6.7.5+). On X11 there are also native integrations for XFCE (xfdesktop patch), MATE (Caja patch) and KDE Plasma (wallpaper plugin), plus a generic Nemo-based path on any EWMH WM. The session backend and desktop adapter are detected automatically.
+**Mintland** draws an animated scene underneath the desktop icons on Linux desktops (Debian, Ubuntu, Linux Mint). The scene reacts to icon positions, while the icons stay visible and clickable. It works out of the box on Cinnamon: X11 (Nemo icons) and Wayland (Cinnamon 6.8+ / Muffin 6.7.5+). On X11 there are also native integrations for XFCE (xfdesktop patch), MATE (Caja patch) and KDE Plasma (wallpaper plugin), plus a generic Nemo-based path on any EWMH WM. The session backend and desktop adapter are detected automatically.
 
-**Version:** v0.18.3 · **Package:** [`mintland_0.18.3_amd64.deb`](https://github.com/smartor777-sketch/mintland/releases/tag/v0.18.3)
+**Version:** v0.18.4 · **Package:** [`mintland_0.18.4_amd64.deb`](https://github.com/smartor777-sketch/mintland/releases/tag/v0.18.4)
 
 Inspired by [Deskland](https://github.com/BLEZZ0102/Deskland) and [Animated-Pixel-Wallpaper](https://github.com/NetWiis/Animated-Pixel-Wallpaper-).
 
@@ -13,17 +13,17 @@ Inspired by [Deskland](https://github.com/BLEZZ0102/Deskland) and [Animated-Pixe
 - Six animated themes: **Beach, Meadow, Night, Forest, Old map, Pixel room**.
 - The scene sits **under the desktop icons**: icons remain visible and clickable, and the theme highlights/wraps around their positions.
 - **Auto-pause** when the active window covers the desktop (maximized, fullscreen or covering ≥ 92% of the monitor).
-- **Graphical switcher**: theme categories, animated GIF previews, live settings, Russian/English UI, System/Light/Dark appearance, interface font selection, single-instance activation.
-- **Per-monitor layer scale:** each monitor can be set to 100–200%, so live theme elements do not look tiny on a 4K screen (Pixel room keeps its own size).
+- **Graphical switcher**: theme categories, animated GIF previews, live settings, Russian/English UI, System/Light/Dark appearance, interface font family and size selection, single-instance activation.
+- **Per-monitor layer scale:** in the “Layer scale per monitor” section each monitor can be set to 100–200%, so live theme elements do not look tiny on a 4K screen (Pixel room keeps its own size).
 - **Two backends:** X11 (`DESKTOP` window, desktop adapters) and Wayland (`wlr-layer-shell` + `nemo-desktop`), selected automatically from the GDK display.
 - **Multi-monitor on X11 and Wayland:** each monitor gets its own layer window/surface, scene, icons, workarea, auto-pause and scale. On Wayland every monitor gets a separate layer-shell surface and its own overlay button for showing/hiding icons; fractional 125%/150% and mixed monitor scales are supported.
-- **Front click-through layer (optional “Front layer”):** transparent effects above icons but below normal windows; an empty input region lets clicks and right-click pass through to Nemo/desktop. The demo page draws subtle sparkles/outlines around icons and drifting motes, follows new/moved icons and pauses with the main scene.
+- **Front click-through layer (optional “Front layer”):** transparent effects above icons but below normal windows; an empty input region lets clicks and right-click pass through to Nemo/desktop. The demo page draws subtle sparkles around icons and drifting motes, follows new/moved icons and pauses with the main scene.
 - **Native X11 integrations:** KDE Plasma wallpaper plugin (`native/kde`, installed by the package), transparent-background patches for xfdesktop 4.20/4.18 (`native/xfce`) and Caja 1.26 (`native/mate`) — the scene runs under native XFCE/MATE/KDE icons without Nemo.
 - **No `gsettings`/`dconf` calls**: only its own files in `~/.config/mintland` and `run/`/`~/.cache/mintland`.
 
 ## Screenshots
 
-**Control panel** — the **Mintland** entry in the applications menu:
+**Control panel** — the **Mintland** entry in the applications menu. The top row has language, light/dark appearance and **interface font family/size**; below are the **per-monitor layer scale** and the selected theme settings:
 
 ![Mintland control panel](docs/switcher-en.png)
 
@@ -53,7 +53,7 @@ A cozy 480×270 pixel-art room: a cat on the desk, a clock on the shelf, figurin
 **What can be configured:**
 
 - **Weather and view:** forecast city (auto by IP or from the list), city/temperature caption, view outside (25 scenes), manual or auto weather, room lighting (Auto / Day / Sunset / Night / Rainy night).
-- **Icons:** size and brightness of the warm glow around icons. The bottom-right button (“Icons: ON/OFF”) shows and hides desktop icons (on X11).
+- **Icons:** size and brightness of the warm glow around icons. The bottom-right button (“Icons: ON/OFF”) shows and hides desktop icons (on X11 and Wayland).
 - **System data:** what to show on the monitor and laptop — nothing, CPU, RAM/ZRAM, disk, network, temperatures/power/uptime.
 
 Weather comes from Open-Meteo (no API key). The scene is recomputed only when the view, weather, hour or lighting changes; 12 animation frames run at 6 FPS and are cached, and are not computed while paused. Without network it draws local time and a random view/weather. The scene engine is ported from Animated-Pixel-Wallpaper (MIT).
@@ -68,10 +68,10 @@ Weather comes from Open-Meteo (no API key). The scene is recomputed only when th
 
 ## Installation
 
-Ready package: [Releases v0.18.3](https://github.com/smartor777-sketch/mintland/releases/tag/v0.18.3):
+Ready package: [Releases v0.18.4](https://github.com/smartor777-sketch/mintland/releases/tag/v0.18.4):
 
 ```bash
-sudo apt install ./mintland_0.18.3_amd64.deb
+sudo apt install ./mintland_0.18.4_amd64.deb
 ```
 
 The package installs code into `/usr/lib/mintland`, themes and previews into `/usr/share/mintland`, the menu entry, the KDE wallpaper plugin into `/usr/share/plasma/wallpapers/org.mintland.wallpaper`, and native integration sources/patches into `/usr/share/doc/mintland/native/`. Runtime files (`control.json`, `wall.log`, `wall.pid`, `ready`) live in `~/.cache/mintland/`.
@@ -94,6 +94,7 @@ Wayland requires a compositor with `wlr-layer-shell` (Cinnamon 6.8+ / Muffin 6.7
 - **Turn the layer on/off** with the switcher buttons (`wall-on.sh` / `wall-off.sh`).
 - Theme settings apply live through `control.json` and are saved to `~/.config/mintland/settings.json`; if the layer is off, they take effect on the next start.
 - UI language is Russian/English (saved in `~/.config/mintland/lang`, otherwise taken from `LANG`).
+- **Appearance:** System/Light/Dark mode and interface font/size via the button in the top row (the `↺` button restores the system font); settings are saved immediately.
 - **Tray and autostart:** the switcher has a “Start at login” checkbox (writes `~/.config/autostart/mintland-autostart.desktop` running `mintland --autostart --tray`); the tray icon can open the window, turn the layer on/off, toggle autostart and quit. Closing the window hides it to the tray; launching the app again shows it. State is also visible in the log (`run/wall.log` in the repository, `~/.cache/mintland/wall.log` in the package).
 
 ### How the backends work

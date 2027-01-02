@@ -485,9 +485,10 @@ fullscreen XWayland window (`xmessage 1280x800`) logs
 - **Window-state cache:** the Wayland adapter caches the window list
   (`cinnamon-list-windows`/D-Bus) for 1.2 s — one request for all monitors and
   button overlay checks; the X11 adapter caches active-window info similarly.
-- **Front layer:** `front.html` uses pre-rendered glow/star sprites and an
-  offscreen icon-outline cache (redrawn only when icons/theme/size change),
-  removes per-frame gradients and `shadowBlur`, and drops from 30 to 20 fps.
+- **Front layer:** `front.html` uses pre-rendered sparkle sprites and draws
+  only sparkles around icons and drifting motes (outline frames around icons
+  were removed in v0.18.1), with no per-frame gradients or `shadowBlur`, at
+  20 fps.
 
 Verified live on Cinnamon Wayland (eDP-1 150%, single monitor): the scene and
 front layer load without errors, desktop file create/delete is handled, and
@@ -513,3 +514,21 @@ front layer load without errors, desktop file create/delete is handled, and
 - Verified: JS syntax of all changed themes via `node --check`; live Cinnamon
   Wayland theme switching meadow → night → beach → meadow → forest → worldmap
   → beach without `load-failed`/errors, scene and front layer load.
+
+
+## 19. Fix for starting with Old map/Pixel room and README refresh (02.01.2027, v0.18.4)
+
+- **`switcher.py`:** after `show_all()` (on first show and when restoring the
+  window from the tray) the `Gtk.Stack` reset to the first page, Nature. When
+  the app started with the Old map or Pixel room theme, the tab and the
+  settings heading were correct but the theme cards showed Nature. The
+  selected category is now restored after `show_all()`.
+- **README.md / README.en.md:** refreshed the first four control-panel
+  screenshots (new interface with font family/size selector and per-monitor
+  layer scale); broadened the title and introduction to Linux desktops
+  (Debian, Ubuntu, Linux Mint; Cinnamon, XFCE, MATE, KDE); clarified the
+  front-layer description (sparkles and motes, no outlines) and added an
+  appearance/font bullet.
+- **Verified:** the switcher was launched in an isolated Xvfb 1440×900 for all
+  categories and both languages; theme cards match the selected category and
+  the screenshots are refreshed.
