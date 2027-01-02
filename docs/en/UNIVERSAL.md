@@ -283,3 +283,29 @@ arrangement. On an X11 multi-monitor desktop Nemo creates one desktop window
 per monitor, so `X11WindowDesktop` finds, hides/restores, remaps and cuts input
 holes in all of them (`find_xids`), preserving input shape/cached xids even
 when hidden windows leave `_NET_CLIENT_LIST`.
+
+
+## 10. X11: icons on the second monitor and layer scaling (02.01.2027, v0.11.0)
+
+Nemo/Caja store an icon position relative to its monitor
+(`metadata::<prefix>-icon-position`) and the monitor index (`metadata::monitor`);
+the same `monitor=` field exists for virtual icons (Trash, volumes) in
+`desktop-metadata`. `adapters/gio_desktop.py` now reads the monitor index and
+adds the monitor offset from the Gdk layout (the host passes it via
+`set_monitor_rects`; without a host it falls back to
+`xrandr --listmonitors`). Without this, an icon dragged to the second monitor
+was reported in first-monitor coordinates and the scene on the second monitor
+did not redraw. Verified on live X11 (eDP-1 1920×1080 + HDMI-1 3840×2160):
+the `opera.desktop` icon with `monitor=1, 76,38` lands in the second layer,
+not the first.
+
+The switcher now has a “Layer scale per monitor” section (100–200%): values
+are stored in `settings.json` and `control.json` (`monitor_scale` by monitor
+index), and `themehost.py` applies them with `WebKit.WebView.set_zoom_level()`
+per layer and accounts for them in the `icons` message (`s = scale × zoom`),
+so icon rectangles stay in the scaled scene's coordinates. Pixel room is not
+scaled (it has its own size calculation). Themes
+`flat/meadow/forest/night/paper` render their canvas at physical resolution
+with `dpr` up to 2, so the enlarged scene stays crisp. Verified on live X11:
+on HDMI-1 at 200% the Old map scene is enlarged and icon islands match; when
+switching to Pixel room zoom returns to 1, and switching back restores 2.

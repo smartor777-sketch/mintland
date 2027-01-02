@@ -1,3 +1,21 @@
+mintland (0.11.0) unstable; urgency=medium
+
+  * X11 multi-monitor icons: Nemo/Caja store each icon position relative to
+    its monitor (metadata::monitor) and virtual icons (Trash/volumes) have
+    monitor= in desktop-metadata. gio_desktop.py now reads the monitor index
+    and adds the monitor offset supplied by the host from the Gdk layout
+    (fallback: xrandr --listmonitors), so dragging or moving icons on the
+    second monitor updates the scene of that monitor instead of the first.
+  * Per-monitor layer scale in switcher: "Layer scale per monitor" (100-200%)
+    stored in settings.json and control.json (monitor_scale), applied per
+    layer with WebKit.WebView.set_zoom_level() and reflected in icons s
+    (scale x zoom). Pixel room is excluded; live themes render canvas at
+    physical resolution with dpr up to 2 so scaled scenes stay sharp.
+    Verified live on X11 with eDP-1 1920x1080 + HDMI-1 3840x2160.
+  * Docs: README.md, README.en.md, docs/UNIVERSAL.md, docs/en/UNIVERSAL.md.
+
+ -- Alex <smartor777@gmail.com>  Sat, 02 Jan 2027 12:30:00 +0300
+
 mintland (0.10.1) unstable; urgency=medium
 
   * Fix Pixel room "Icons: ON/OFF" on X11 multi-monitor with Nemo:

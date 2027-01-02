@@ -75,28 +75,86 @@ def volume_is_present(section, mounted):
     return False
 
 
+def _x11_monitor_rects():
+    """Мониторы X11 [(x, y, w, h), ...] из xrandr (fallback без хоста)."""
+    try:
+        out = subprocess.run(
+            ["xrandr", "--listmonitors"], capture_output=True, text=True,
+            timeout=5).stdout
+    except Exception:
+        return []
+    rects = []
+    for line in out.splitlines()[1:]:
+        for tok in line.split():
+            if tok.count("/") < 2 or tok.count("+") < 2:
+                continue
+            parts = tok.split("+")
+            segs = parts[0].split("/")
+            try:
+                w = int(segs[0])
+                h = int(segs[1].split("x")[1])
+                ox, oy = int(parts[1]), int(parts[2])
+            except (IndexError, ValueError):
+                continue
+            rects.append((ox, oy, w, h))
+            break
+    return rects
+
+
 def gio_positions(paths, attr="metadata::nemo-icon-position"):
     """{path: (x, y)} из gio info; файлы без позиции отсутствуют."""
+    result = {}
+    for path, x, y, _mon in gio_icon_metadata(paths, attr=attr):
+        result[path] = (x, y)
+    return result
+
+
+def gio_icon_metadata(paths, attr="metadata::nemo-icon-position",
+                      monitor_attr="metadata::monitor"):
+    """[(path, x, y, monitor)] из gio info.
+
+    monitor — индекс монитора Nemo/Caja (0 — основной); позиция x,y
+    отсчитывается от его левого верхнего угла, поэтому для глобальных
+    координат к ней нужно прибавить смещение монитора.
+    """
     if not paths:
-        return {}
-    cmd = ["gio", "info", "-a", attr] + [str(p) for p in paths]
+        return []
+    cmd = ["gio", "info", "-a", attr + "," + monitor_attr] + [
+        str(p) for p in paths]
     try:
         out = subprocess.run(cmd, capture_output=True, text=True, timeout=10).stdout
     except Exception:
-        return {}
-    result = {}
+        return []
+    result = []
     cur = None
-    attr_re = re.escape(attr) + r":\s*(\d+)\s*,\s*(\d+)"
+    cur_pos = None
+    cur_mon = 0
+    attr_re = re.escape(attr) + r":\s*(-?\d+)\s*,\s*(-?\d+)"
+    mon_re = re.escape(monitor_attr) + r":\s*(\d+)\s*$"
+
+    def flush():
+        if cur is not None and cur_pos is not None:
+            result.append((cur, cur_pos[0], cur_pos[1], cur_mon))
+
     for line in out.splitlines():
-        m_pos = re.search(attr_re, line)
-        if m_pos and cur is not None:
-            result[cur] = (int(m_pos.group(1)), int(m_pos.group(2)))
-            cur = None
-            continue
         m_uri = re.match(r"^(?:uri|URI):\s*file://(.+)$", line)
         if m_uri:
+            flush()
             from urllib.parse import unquote
             cur = Path("/" + unquote(m_uri.group(1)))
+            cur_pos = None
+            cur_mon = 0
+            continue
+        if cur is None:
+            continue
+        m_pos = re.search(attr_re, line)
+        if m_pos:
+            cur_pos = (int(m_pos.group(1)), int(m_pos.group(2)))
+            continue
+        m_mon = re.search(mon_re, line)
+        if m_mon:
+            cur_mon = int(m_mon.group(1))
+    flush()
     return result
 
 
@@ -134,8 +192,16 @@ def virtual_icons_from_metadata(meta_path, prefix="nemo", mounted=None):
         if not m:
             continue
         name = section.split(".volume")[0].strip("[]")
+        mon = cp.get(section, "monitor", fallback="")
+        if not mon:
+            mon = cp.get(section, "%s-monitor" % prefix, fallback="0")
+        try:
+            monitor = int(str(mon).strip())
+        except (TypeError, ValueError):
+            monitor = 0
         result.append({"name": name,
-                       "x": int(m.group(1)), "y": int(m.group(2))})
+                       "x": int(m.group(1)), "y": int(m.group(2)),
+                       "monitor": monitor})
     return result
 
 
@@ -154,12 +220,36 @@ class GioDesktopIcons:
         self.desktop_dir = Path(
             desktop_dir_path or xdg_desktop_dir(env))
         self.default_grid = default_grid
+        # Геометрия мониторов в логических пикселях (индекс → (x,y,w,h)).
+        # Хост заполняет её из Gdk перед первым опросом иконок; без хоста
+        # используем xrandr. Позиции Nemo/Caja хранятся относительно своего
+        # монитора, поэтому для слоя нужен глобальный сдвиг.
+        self.monitor_rects = None
+
+    def set_monitor_rects(self, rects):
+        self.monitor_rects = [tuple(r[:4]) for r in (rects or [])]
+
+    def _monitors(self):
+        if self.monitor_rects:
+            return self.monitor_rects
+        return _x11_monitor_rects()
 
     def _grid_size(self):
         return grid_size_from_metadata(self.metadata_path, self.default_grid)
 
     def collect(self):
         grid_w, grid_h = self._grid_size()
+        monitors = self._monitors()
+
+        def offset(monitor):
+            try:
+                idx = int(monitor)
+            except (TypeError, ValueError):
+                idx = 0
+            if 0 <= idx < len(monitors):
+                return monitors[idx][0], monitors[idx][1]
+            return 0, 0
+
         rects = []
         files = []
         try:
@@ -169,11 +259,14 @@ class GioDesktopIcons:
         except OSError:
             files = []
         attr = "metadata::%s-icon-position" % self.prefix
-        positions = gio_positions(files, attr=attr)
-        for _path, (x, y) in sorted(positions.items()):
-            rects.append([x, y, x + grid_w, y + grid_h])
+        for path, x, y, mon in sorted(
+                gio_icon_metadata(files, attr=attr), key=lambda e: e[0]):
+            ox, oy = offset(mon)
+            gx, gy = x + ox, y + oy
+            rects.append([gx, gy, gx + grid_w, gy + grid_h])
         for v in virtual_icons_from_metadata(
                 self.metadata_path, prefix=self.prefix):
-            x, y = v["x"], v["y"]
-            rects.append([x, y, x + grid_w, y + grid_h])
+            ox, oy = offset(v.get("monitor", 0))
+            gx, gy = v["x"] + ox, v["y"] + oy
+            rects.append([gx, gy, gx + grid_w, gy + grid_h])
         return rects

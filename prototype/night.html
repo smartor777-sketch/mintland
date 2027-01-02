@@ -627,7 +627,7 @@
     // Сцена — размытый фон под иконками, поэтому рендерить её в физических
     // пикселях смысла нет: на HiDPI это вчетверо дороже без видимой разницы.
     // Beach делает то же самое через P.quality.
-    dpr = Math.min(window.devicePixelRatio || 1, 1);
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
     W = Math.max(1, window.innerWidth);
     H = Math.max(1, window.innerHeight);
     cv.width = Math.round(W * dpr);

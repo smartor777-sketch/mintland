@@ -1372,7 +1372,7 @@
     this.H = Math.max(1, Math.round(h));
     // Сцена — фон под иконками. На HiDPI рендерить её в 2× дорого, а
     // разница под иконками почти незаметна; при необходимости поднимем.
-    this.dpr = Math.min(global.devicePixelRatio || 1, 1);
+    this.dpr = Math.min(global.devicePixelRatio || 1, 2);
     this.cv.width = Math.round(this.W * this.dpr);
     this.cv.height = Math.round(this.H * this.dpr);
     this.cv.style.width = this.W + 'px';

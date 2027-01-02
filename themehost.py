@@ -265,7 +265,8 @@ class Layer:
         self.win = None
         self.view = None
         self.xid = None
-        self.scale = 1
+        self.scale = 1          # физ. пиксели на логический пиксель GDK
+        self.zoom = 1.0         # пользовательский масштаб слоя для монитора
         self.ready = False
         self.paused = False
         self.button_rect = None
@@ -335,6 +336,7 @@ class ThemeHost:
         # Кнопка темы «показать/скрыть иконки»: окно nemo-desktop/иконки
         # общие для всех мониторов, поэтому состояние скрытия одно.
         self.icons_hidden = False
+        self.monitor_scales = []
         self._cleaned = False
         # Язык подписей темы: из control.json (его пишет switcher.py),
         # иначе — сохранённый выбор в ~/.config/mintland/lang или системная
@@ -379,8 +381,54 @@ class ThemeHost:
             self.params = params
         if data.get("lang") in ("ru", "en"):
             self.lang = data.get("lang")
+        self.monitor_scales = self._parse_monitor_scales(
+            data.get("monitor_scale"))
         self.control_seq = data.get("seq")
         self._log("control init: theme=%s html=%s" % (self.theme_id, self.html_path.name))
+
+    @staticmethod
+    def _clamp_zoom(value):
+        try:
+            z = float(value)
+        except (TypeError, ValueError):
+            return 1.0
+        if not (z > 0):
+            return 1.0
+        return max(1.0, min(3.0, z))
+
+    @classmethod
+    def _parse_monitor_scales(cls, value):
+        if not isinstance(value, (list, tuple)):
+            return []
+        return [cls._clamp_zoom(v) for v in value]
+
+    def _scale_for_index(self, index):
+        if 0 <= index < len(self.monitor_scales):
+            return self.monitor_scales[index]
+        return 1.0
+
+    def _theme_scalable(self):
+        """Пиксельную комнату не масштабируем: у неё свой расчёт размера."""
+        if self.html_path.name == "pixelroom.html":
+            return False
+        if self.theme_id == "pixelroom":
+            return False
+        return True
+
+    def _layer_zoom(self, layer):
+        if not self._theme_scalable():
+            return 1.0
+        return self._clamp_zoom(getattr(layer, "zoom", 1.0))
+
+    def _apply_layer_zoom(self, layer):
+        if layer.view is None:
+            return
+        zoom = self._layer_zoom(layer)
+        try:
+            layer.view.set_zoom_level(float(zoom))
+            self._log("zoom[%d]=%s" % (layer.index, zoom))
+        except Exception as e:
+            self._log("zoom[%d]: %s" % (layer.index, e))
 
     def build_window(self):
         self.backend = detect_backend(self._requested_backend)
@@ -391,14 +439,16 @@ class ThemeHost:
         screen = Gdk.Screen.get_default()
         rgba_visual = screen.get_rgba_visual() if screen else None
         display = Gdk.Display.get_default()
+        all_monitors = []
         monitors = []
         if display is not None:
+            for i in range(display.get_n_monitors()):
+                m = display.get_monitor(i)
+                if m is not None:
+                    all_monitors.append(m)
             if self.backend == "x11":
                 # На X11 — отдельный слой на каждый монитор (RandR/Xinerama).
-                for i in range(display.get_n_monitors()):
-                    m = display.get_monitor(i)
-                    if m is not None:
-                        monitors.append(m)
+                monitors = list(all_monitors)
             else:
                 # Wayland-бэкенд пока создаёт один слой на основном мониторе.
                 pm = display.get_primary_monitor() or display.get_monitor(0)
@@ -407,8 +457,22 @@ class ThemeHost:
         if not monitors:
             monitors = [None]
 
+        # Иконки Nemo/Caja хранятся в координатах своего монитора —
+        # передаём провайдеру геометрию всех мониторов для сдвига.
+        try:
+            rects = []
+            for m in all_monitors or monitors:
+                if m is None:
+                    continue
+                g = m.get_geometry()
+                rects.append((g.x, g.y, g.width, g.height))
+            self.platform.set_monitor_rects(rects)
+        except Exception as e:
+            self._log("monitor-rects: %s" % e)
+
         for idx, monitor in enumerate(monitors):
             layer = Layer(self, monitor, idx)
+            layer.zoom = self._scale_for_index(idx)
             self.layers.append(layer)
             self._create_layer_window(layer, rgba_visual)
 
@@ -681,6 +745,7 @@ class ThemeHost:
             self._reset_icons_ui(layer)
         except Exception:
             pass
+        self._apply_layer_zoom(layer)
         # Версия по mtime: WebKit кэширует file:// и после правки темы
         # показывал старую страницу. Считаем максимум по самой странице
         # и по её скриптам — иначе обновлённый engine.js не подхватывался.
@@ -830,11 +895,19 @@ class ThemeHost:
         vis = not self.icons_hidden
         # Прямоугольники отдаём и при скрытых иконках: по ним тема
         # держит кнопку «показать/скрыть иконки» в свободном месте.
+        # s — сколько физических пикселей приходится на CSS-пиксель темы:
+        # масштаб GDK, умноженный на пользовательский zoom монитора.
+        zoom = self._layer_zoom(layer)
+        s = (layer.scale or 1) * zoom
+        if abs(s - round(s)) < 1e-6:
+            s = int(round(s))
+        else:
+            s = round(s, 4)
         return json.dumps({
             "t": "icons",
             "vis": vis,
             "r": layer.icon_rects,
-            "s": layer.scale,
+            "s": s,
         }, separators=(",", ":"))
 
     def _send_icons_state(self, layer, force=False):
@@ -895,6 +968,24 @@ class ThemeHost:
         if lang in ("ru", "en") and lang != self.lang:
             self.lang = lang
             self.send_lang()
+
+        if "monitor_scale" in data:
+            new_scales = self._parse_monitor_scales(data.get("monitor_scale"))
+            if new_scales != self.monitor_scales:
+                self.monitor_scales = new_scales
+                changed = False
+                for layer in list(self.layers):
+                    old_eff = self._layer_zoom(layer)
+                    layer.zoom = self._scale_for_index(layer.index)
+                    new_eff = self._layer_zoom(layer)
+                    if abs(new_eff - old_eff) > 1e-6:
+                        changed = True
+                        self._apply_layer_zoom(layer)
+                        layer.last_icons = None
+                        if layer.ready:
+                            self._send_icons_state(layer, force=True)
+                if changed:
+                    self._log("control: monitor scale=%s" % self.monitor_scales)
 
         html = data.get("html")
         if html:

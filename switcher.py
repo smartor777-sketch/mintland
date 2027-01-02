@@ -359,6 +359,9 @@ UI = {
         "font": "Шрифт",
         "font_tooltip": "Шрифт интерфейса программы",
         "font_reset": "Системный шрифт",
+        "monitor_scale": "Масштаб слоёв на мониторах",
+        "monitor_scale_hint": "Масштабирует элементы живых тем на этом мониторе (кроме Пиксельной комнаты). Применяется сразу.",
+        "monitor_name": "Монитор %d",
         "about": "О программе",
         "themes_en": {},
     },
@@ -388,6 +391,9 @@ UI = {
         "font": "Font",
         "font_tooltip": "Interface font of the program",
         "font_reset": "System font",
+        "monitor_scale": "Layer scale per monitor",
+        "monitor_scale_hint": "Scales live theme elements on this monitor (except Pixel room). Applied immediately.",
+        "monitor_name": "Monitor %d",
         "about": "About",
         # Английские названия тем, описания и подписи параметров.
         # Русские лежат в themes.json — он остаётся источником истины.
@@ -530,6 +536,7 @@ def load_state(themes):
         "theme": themes[0]["id"] if themes else "beach",
         "ui_mode": "system",
         "font": "",
+        "monitor_scale": [],
         "params": {t["id"]: theme_defaults(t) for t in themes},
     }
     try:
@@ -545,6 +552,18 @@ def load_state(themes):
     font = data.get("font")
     if isinstance(font, str) and font.strip() and parse_font_desc(font.strip()):
         state["font"] = font.strip()
+    scales = data.get("monitor_scale")
+    if isinstance(scales, list):
+        cleaned = []
+        for value in scales:
+            try:
+                z = float(value)
+            except (TypeError, ValueError):
+                z = 1.0
+            if not (z > 0):
+                z = 1.0
+            cleaned.append(max(1.0, min(3.0, z)))
+        state["monitor_scale"] = cleaned
     saved = data.get("params")
     if isinstance(saved, dict):
         for theme_id, vals in saved.items():
@@ -572,12 +591,76 @@ def write_control(state, theme_id, themes, lang=None):
         "theme": theme_id,
         "html": str((PROTO / theme["page"]).resolve()),
         "params": params,
+        "monitor_scale": list(state.get("monitor_scale") or []),
         "lang": lang if lang in UI else detect_lang(),
     }
     RUN.mkdir(parents=True, exist_ok=True)
     tmp = CONTROL.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, CONTROL)
+
+
+MONITOR_SCALE_OPTIONS = (1.0, 1.25, 1.5, 1.75, 2.0)
+
+
+def detect_monitors_for_ui():
+    """Мониторы в порядке Gdk с именами разъёмов из xrandr (если есть)."""
+    monitors = []
+    try:
+        display = Gdk.Display.get_default()
+        if display is not None:
+            for i in range(display.get_n_monitors()):
+                m = display.get_monitor(i)
+                if m is None:
+                    continue
+                g = m.get_geometry()
+                monitors.append({
+                    "x": g.x, "y": g.y, "w": g.width, "h": g.height,
+                    "name": "",
+                })
+    except Exception:
+        monitors = []
+    xrandr = []
+    try:
+        out = subprocess.run(["xrandr", "--listmonitors"], capture_output=True,
+                             text=True, timeout=3).stdout
+        for line in out.splitlines()[1:]:
+            toks = line.split()
+            if len(toks) < 3:
+                continue
+            name = toks[-1]
+            geom = None
+            for tok in toks:
+                if tok.count("/") < 2 or tok.count("+") < 2:
+                    continue
+                try:
+                    parts = tok.split("+")
+                    segs = parts[0].split("/")
+                    w = int(segs[0])
+                    h = int(segs[1].split("x")[1])
+                    ox, oy = int(parts[1]), int(parts[2])
+                    geom = (ox, oy, w, h)
+                except (IndexError, ValueError):
+                    geom = None
+                break
+            if geom is not None:
+                xrandr.append({"name": name, "x": geom[0], "y": geom[1],
+                               "w": geom[2], "h": geom[3]})
+    except Exception:
+        xrandr = []
+    for i, mon in enumerate(monitors):
+        match = None
+        for entry in xrandr:
+            if (entry["x"], entry["y"], entry["w"], entry["h"]) == (
+                    mon["x"], mon["y"], mon["w"], mon["h"]):
+                match = entry
+                break
+        if match is None and len(xrandr) == len(monitors):
+            match = xrandr[i]
+        if match is not None:
+            mon["name"] = match["name"]
+            mon["w"], mon["h"] = match["w"], match["h"]
+    return monitors
 
 
 def _is_themehost_cmdline(raw):
@@ -770,6 +853,10 @@ class Switcher(Gtk.Window):
         self.theme_by_id = {t["id"]: t for t in themes}
         self.state = load_state(themes)
         self.theme_id = self.state["theme"]
+        self.monitors = detect_monitors_for_ui()
+        scales = self.state.setdefault("monitor_scale", [])
+        while len(scales) < len(self.monitors):
+            scales.append(1.0)
         self.cards = {}
         self.thumbs = {}
         self.value_labels = {}
@@ -1051,6 +1138,40 @@ class Switcher(Gtk.Window):
 
         self._set_category(self.active_category)
 
+        self.scale_title = None
+        self.monitor_combos = {}
+        self.monitor_labels = {}
+        if self.monitors:
+            self.scale_title = Gtk.Label(label=t(self.lang, "monitor_scale"))
+            self.scale_title.set_xalign(0)
+            self.scale_title.get_style_context().add_class("group-title")
+            outer.pack_start(self.scale_title, False, False, 0)
+            scale_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            for idx, mon in enumerate(self.monitors):
+                row = Gtk.Box(spacing=8)
+                label = Gtk.Label(label=self._monitor_label(idx))
+                label.set_xalign(0)
+                label.set_size_request(260, -1)
+                label.get_style_context().add_class("param-label")
+                combo = Gtk.ComboBoxText()
+                for val in MONITOR_SCALE_OPTIONS:
+                    combo.append(str(val), "%d%%" % int(round(val * 100)))
+                cur = 1.0
+                if idx < len(self.state["monitor_scale"]):
+                    cur = float(self.state["monitor_scale"][idx])
+                nearest = min(MONITOR_SCALE_OPTIONS,
+                              key=lambda v: abs(v - cur))
+                combo.set_active_id(str(nearest))
+                combo.set_tooltip_text(t(self.lang, "monitor_scale_hint"))
+                combo.connect("changed",
+                              lambda c, i=idx: self._on_monitor_scale(c, i))
+                row.pack_start(label, False, False, 0)
+                row.pack_end(combo, False, False, 0)
+                scale_box.pack_start(row, False, False, 0)
+                self.monitor_labels[idx] = label
+                self.monitor_combos[idx] = combo
+            outer.pack_start(scale_box, False, False, 0)
+
         outer.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 0)
 
         # параметры
@@ -1089,6 +1210,26 @@ class Switcher(Gtk.Window):
         # раздел выбранной темы (иначе при старте с «Картой» или «Пиксельной
         # комнатой» показывались бы карточки «Природы»).
         self._set_category(self.active_category)
+
+    def _monitor_label(self, idx):
+        mon = self.monitors[idx]
+        name = mon.get("name") or (t(self.lang, "monitor_name") % (idx + 1))
+        return "%s · %d×%d" % (name, mon.get("w", 0), mon.get("h", 0))
+
+    def _on_monitor_scale(self, combo, idx):
+        if self._updating:
+            return
+        try:
+            value = float(combo.get_active_id())
+        except (TypeError, ValueError):
+            return
+        scales = self.state.setdefault("monitor_scale", [])
+        while len(scales) <= idx:
+            scales.append(1.0)
+        if abs(float(scales[idx]) - value) < 1e-6:
+            return
+        scales[idx] = value
+        self._schedule_persist()
 
     def _set_category(self, cat_id):
         if cat_id not in self.category_buttons:
@@ -1566,6 +1707,12 @@ class Switcher(Gtk.Window):
         self.theme_title.set_text(t(self.lang, "themes"))
         self.note_label.set_text(t(self.lang, "note"))
         self.lang_btn.set_tooltip_text(t(self.lang, "language"))
+        if getattr(self, "scale_title", None) is not None:
+            self.scale_title.set_text(t(self.lang, "monitor_scale"))
+        for idx, label in getattr(self, "monitor_labels", {}).items():
+            label.set_text(self._monitor_label(idx))
+        for combo in getattr(self, "monitor_combos", {}).values():
+            combo.set_tooltip_text(t(self.lang, "monitor_scale_hint"))
         if hasattr(self, "font_btn"):
             self.font_btn.set_title(t(self.lang, "font"))
             self.font_btn.set_tooltip_text(t(self.lang, "font_tooltip"))

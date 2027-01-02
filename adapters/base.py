@@ -152,6 +152,16 @@ class Platform:
     def collect_icons(self):
         return self.desktop.collect_icons()
 
+    def set_monitor_rects(self, rects):
+        """Передать провайдеру иконок геометрию всех мониторов (лог. px)."""
+        icons = getattr(self.desktop, "icons", None)
+        fn = getattr(icons, "set_monitor_rects", None)
+        if fn is not None:
+            try:
+                fn(rects)
+            except Exception:
+                pass
+
     def icon_process(self):
         return self.desktop.icon_process
 
