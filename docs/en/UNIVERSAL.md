@@ -381,3 +381,35 @@ original 100%/100% configuration was restored):
 - **Mixed 100% + 200%** (eDP-1 scale 1, HDMI-1 scale 2): auto-pause flips
   between `pause[m0]`/`pause[m1]` when moving a window; OVERLAY buttons exist
   on both monitors and are hidden under a window or while paused.
+
+
+## 13. Monitor hotplug and layout changes (02.01.2027, v0.14.0)
+
+`ThemeHost` rebuilds layers without restarting the process:
+
+- subscribes to `Gdk.Display::monitor-added`, `monitor-removed` and
+  `Gdk.Monitor::invalidate`;
+- once a second compares the `(x, y, width, height, scale_factor)` signature of
+  all monitors (`poll_monitors`) — on Wayland layout/scale changes do not
+  always emit a Gdk signal;
+- changes are debounced for 500 ms, then old layers/WebViews are destroyed
+  (including per-layer OVERLAY buttons), new ones are created for the current
+  layout, the icon provider receives the new geometry, and pages reload with
+  the current theme and zoom;
+- after new layers are `ready` on Wayland, layer windows are raised and then
+  Nemo windows are raised above them (`org.Cinnamon.Eval`) so icons remain
+  above the scene. Lowering the layer windows is not used because Muffin moves
+  them under the background.
+
+Verified live on Cinnamon Wayland (Muffin DisplayConfig, the same `themehost`
+PID throughout, original 100%/100% configuration restored):
+
+- disabling HDMI-1: `monitors: rebuild 1 (1920x1080+0+0)`, one layer remains,
+  page reloads;
+- re-enabling HDMI-1: `monitors: rebuild 2 (...)`, two layers, Meadow scene and
+  the Opera icon visible on the new monitor, icons above the scene;
+- live layout/scale change (eDP-1 125% + HDMI-1 100% → 100%/100%):
+  `poll_monitors` detects the change, rebuild 2 with the new geometry/scale;
+  scene and icons are restored.
+
+The X11 path uses the same shared layer-rebuild mechanism via Gdk/RandR.

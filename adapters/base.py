@@ -139,6 +139,14 @@ class Platform:
         """Вызывается после ready от страницы темы."""
         return None
 
+    def on_layer_ready(self, layer):
+        """Вызывается после ready каждого слоя (включая новые после hotplug)."""
+        return None
+
+    def layer_removed(self, layer):
+        """Слой удаляется (hotplug/пересборка слоёв)."""
+        return None
+
     def apply_desktop_input(self, host):
         """Применить input-регион к окну рабочего стола (если есть)."""
         return None

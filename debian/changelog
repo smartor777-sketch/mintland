@@ -1,3 +1,26 @@
+mintland (0.14.0) unstable; urgency=medium
+
+  * Dynamic monitor hotplug/layout changes: ThemeHost listens to Gdk
+    monitor-added/monitor-removed and Gdk.Monitor::invalidate, plus polls the
+    monitor geometry/scale signature every second as a Wayland fallback, and
+    rebuilds all per-monitor layers/WebViews without restarting the process.
+    Platform and icon provider receive the new monitor layout; per-monitor
+    pages reload with current theme/zoom; per-layer button overlays are
+    removed/recreated on rebuild.
+  * Wayland stacking after rebuild: fresh layer surfaces are raised, then
+    Nemo desktop windows are raised above them (Cinnamon Eval) so icons stay
+    clickable and visible over the new scene. Lowering our windows was not
+    used because Muffin moves them under the background.
+  * Verified live on Cinnamon Wayland with two monitors via Muffin
+    DisplayConfig, same themehost PID throughout: disabling HDMI-1 rebuilt
+    1 layer (monitors: rebuild 1), re-enabling rebuilt 2 layers, meadow and
+    icons visible on the new monitor; live layout/scale change (eDP-1
+    125% + HDMI-1 100% -> 100%/100%) detected by poll_monitors rebuilt both
+    layers at the new geometry/scale; original 100%/100% configuration
+    restored. X11 uses the same Layer rebuild path via Gdk/RandR signals.
+
+ -- Alex <smartor777@gmail.com>  Sat, 02 Jan 2027 14:40:00 +0300
+
 mintland (0.13.0) unstable; urgency=medium
 
   * Wayland fractional/mixed scaling: layers keep using GDK's integer

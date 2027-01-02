@@ -112,6 +112,45 @@ class WaylandPlatform(Platform):
     def after_show_post_events(self, host, gdkwin):
         host._set_layer_input()
 
+    def layer_removed(self, layer):
+        try:
+            self._destroy_button_overlay(getattr(layer, "index", 0))
+        except Exception:
+            pass
+
+    def on_layer_ready(self, layer):
+        """Поднять наши окна, а затем иконки Nemo над ними.
+
+        После hotplug новая поверхность слоя создаётся позже поверхности
+        Nemo и иначе перекрыла бы иконки на новом мониторе. Поднимаем свои
+        окна (чтобы они были выше фонового демона), затем окна Nemo.
+        Опускать свои окна нельзя — Muffin уводит их под фон.
+        """
+        pid = os.getpid()
+        nemo_pid = self._nemo_pid() or 0
+        script = (
+            "global.get_window_actors().forEach(function(a){"
+            "var w=a.get_meta_window();"
+            "if(w.get_window_type() === 1 && w.get_pid && "
+            "w.get_pid() === %d){ w.raise(); }"
+            "});"
+            "if(%d > 0){ global.get_window_actors().forEach(function(a){"
+            "var w=a.get_meta_window();"
+            "if(w.get_window_type() === 1 && w.get_pid && "
+            "w.get_pid() === %d){ w.raise(); }"
+            "}); }" % (pid, nemo_pid, nemo_pid))
+        try:
+            import gi
+            from gi.repository import Gio, GLib
+            bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            bus.call_sync(
+                "org.Cinnamon", "/org/Cinnamon", "org.Cinnamon", "Eval",
+                GLib.Variant("(s)", (script,)),
+                GLib.VariantType.new("(bs)"),
+                Gio.DBusCallFlags.NONE, 1000, None)
+        except Exception:
+            pass
+
     def monitor_rect(self, host):
         m = host._gdk_monitor()
         if m is None:

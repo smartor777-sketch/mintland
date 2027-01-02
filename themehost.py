@@ -339,6 +339,12 @@ class ThemeHost:
         self.icons_hidden = False
         self.monitor_scales = []
         self._layers_built = False
+        self._started = False
+        self._rgba_visual = None
+        self._monitor_timer = None
+        self._monitor_watch = []
+        self._monitors_connected = False
+        self._monitor_sig = None
         self._cleaned = False
         # Язык подписей темы: из control.json (его пишет switcher.py),
         # иначе — сохранённый выбор в ~/.config/mintland/lang или системная
@@ -432,26 +438,32 @@ class ThemeHost:
         except Exception as e:
             self._log("zoom[%d]: %s" % (layer.index, e))
 
-    def build_window(self):
-        self.backend = detect_backend(self._requested_backend)
-        self.platform = make_platform(self.backend, self._requested_desktop)
-        self.desktop_id = self.platform.desktop_id
-        self._log(self.platform.log_summary())
-
-        screen = Gdk.Screen.get_default()
-        rgba_visual = screen.get_rgba_visual() if screen else None
+    def _current_monitors(self):
         display = Gdk.Display.get_default()
-        all_monitors = []
-        monitors = []
+        result = []
         if display is not None:
             for i in range(display.get_n_monitors()):
                 m = display.get_monitor(i)
                 if m is not None:
-                    all_monitors.append(m)
-            # На X11 (RandR/Xinerama) и Wayland — отдельный слой-поверхность
-            # на каждый монитор. На Wayland окно привязывается к output
-            # через gtk-layer-shell set_monitor().
-            monitors = list(all_monitors)
+                    result.append(m)
+        return display, result
+
+    @staticmethod
+    def _monitor_signature(monitors):
+        sig = []
+        for m in monitors:
+            try:
+                g = m.get_geometry()
+                sig.append((int(g.x), int(g.y), int(g.width), int(g.height),
+                            int(m.get_scale_factor())))
+            except Exception:
+                pass
+        return tuple(sig)
+
+    def _create_layers(self, initial=False):
+        display, monitors = self._current_monitors()
+        all_monitors = list(monitors)
+        self._monitor_sig = self._monitor_signature(all_monitors)
         if not monitors:
             monitors = [None]
 
@@ -468,19 +480,142 @@ class ThemeHost:
         except Exception as e:
             self._log("monitor-rects: %s" % e)
 
+        self.layers = []
         for idx, monitor in enumerate(monitors):
             layer = Layer(self, monitor, idx)
             layer.zoom = self._scale_for_index(idx)
             self.layers.append(layer)
-            self._create_layer_window(layer, rgba_visual)
+            self._create_layer_window(layer, self._rgba_visual)
         self._layers_built = True
 
-        while Gtk.events_pending():
-            Gtk.main_iteration()
+        if initial:
+            while Gtk.events_pending():
+                Gtk.main_iteration()
 
         for layer in self.layers:
-            self.platform.after_show_post_events(
-                layer, layer.win.get_window() if layer.win else None)
+            try:
+                self.platform.after_show_post_events(
+                    layer, layer.win.get_window() if layer.win else None)
+            except Exception as e:
+                self._log("after-show[%d]: %s" % (layer.index, e))
+
+        # Следим за изменением геометрии/масштаба уже существующих мониторов.
+        for mon, hid in list(getattr(self, "_monitor_watch", [])):
+            try:
+                mon.disconnect(hid)
+            except Exception:
+                pass
+        self._monitor_watch = []
+        for mon in all_monitors:
+            try:
+                hid = mon.connect("invalidate", self._on_monitor_changed)
+                self._monitor_watch.append((mon, hid))
+            except Exception:
+                pass
+
+    def _watch_display_monitors(self):
+        if self._monitors_connected:
+            return
+        display = Gdk.Display.get_default()
+        if display is None:
+            return
+        try:
+            display.connect("monitor-added", self._on_monitor_changed)
+            display.connect("monitor-removed", self._on_monitor_changed)
+            self._monitors_connected = True
+        except Exception as e:
+            self._log("monitor-signals: %s" % e)
+
+    def poll_monitors(self):
+        """Страховка от hotplug/смены масштаба: Wayland не всегда шлёт signal."""
+        if self._cleaned or self.platform is None:
+            return True
+        _display, monitors = self._current_monitors()
+        sig = self._monitor_signature(monitors)
+        if sig != self._monitor_sig and self._monitor_timer is None:
+            self._on_monitor_changed()
+        return True
+
+    def _on_monitor_changed(self, *_args):
+        if self._cleaned:
+            return
+        if self._monitor_timer is not None:
+            try:
+                GLib.source_remove(self._monitor_timer)
+            except Exception:
+                pass
+        # Хотплаг/смена раскладки приходят серией сигналов — собираем их
+        # в один перезапуск слоёв.
+        self._monitor_timer = GLib.timeout_add(
+            500, self._rebuild_layers_timeout)
+
+    def _teardown_layers(self):
+        old = list(self.layers)
+        self.layers = []
+        self._layers_built = False
+        self._platform_ready_called = False
+        for mon, hid in list(self._monitor_watch):
+            try:
+                mon.disconnect(hid)
+            except Exception:
+                pass
+        self._monitor_watch = []
+        for layer in old:
+            if layer.icons_timer is not None:
+                try:
+                    GLib.source_remove(layer.icons_timer)
+                except Exception:
+                    pass
+                layer.icons_timer = None
+            try:
+                self.platform.layer_removed(layer)
+            except Exception:
+                pass
+            try:
+                if layer.view is not None:
+                    layer.view.stop_loading()
+            except Exception:
+                pass
+            try:
+                if layer.win is not None:
+                    layer.win.destroy()
+            except Exception:
+                pass
+
+    def _rebuild_layers_timeout(self):
+        self._monitor_timer = None
+        self._rebuild_layers()
+        return False
+
+    def _rebuild_layers(self):
+        if self._cleaned or self.platform is None:
+            return
+        try:
+            _display, monitors = self._current_monitors()
+            desc = ", ".join(
+                "%dx%d+%d+%d" % (
+                    m.get_geometry().width, m.get_geometry().height,
+                    m.get_geometry().x, m.get_geometry().y)
+                for m in monitors) or "none"
+            self._log("monitors: rebuild %d (%s)" % (len(monitors), desc))
+            self._teardown_layers()
+            self._create_layers(initial=False)
+            if self._started:
+                for layer in list(self.layers):
+                    self._attach_layer_page(layer)
+        except Exception as e:
+            self._log("monitor-rebuild: %s" % e)
+
+    def build_window(self):
+        self.backend = detect_backend(self._requested_backend)
+        self.platform = make_platform(self.backend, self._requested_desktop)
+        self.desktop_id = self.platform.desktop_id
+        self._log(self.platform.log_summary())
+
+        screen = Gdk.Screen.get_default()
+        self._rgba_visual = screen.get_rgba_visual() if screen else None
+        self._create_layers(initial=True)
+        self._watch_display_monitors()
 
         # Порядок слоёв и «дырка» под кнопку применяются после ready от
         # страницы темы (см. on_page_message), когда сцена уже загружена.
@@ -489,6 +624,7 @@ class ThemeHost:
         # Пауза проверяется раз в секунду, в фоновом потоке.
         GLib.timeout_add(2000, self.poll_icons)
         GLib.timeout_add(1000, self.poll_pause)
+        GLib.timeout_add(1000, self.poll_monitors)
         GLib.timeout_add(500, self.poll_control)
         GLib.timeout_add(2000, self.poll_stats)
         GLib.timeout_add_seconds(600, self._health)
@@ -719,6 +855,12 @@ class ThemeHost:
         if self._cleaned:
             return
         self._cleaned = True
+        if self._monitor_timer is not None:
+            try:
+                GLib.source_remove(self._monitor_timer)
+            except Exception:
+                pass
+            self._monitor_timer = None
         try:
             self._reset_icons_ui()
         except Exception:
@@ -729,22 +871,26 @@ class ThemeHost:
         except Exception:
             pass
 
+    def _attach_layer_page(self, layer):
+        ucm = layer.view.get_user_content_manager()
+        ucm.add_script(WebKit2.UserScript(
+            SHIM_JS,
+            WebKit2.UserContentInjectedFrames.ALL_FRAMES,
+            WebKit2.UserScriptInjectionTime.START,
+            None,
+            None,
+        ))
+        ucm.register_script_message_handler("mintland")
+        ucm.connect(
+            "script-message-received::mintland",
+            lambda ucm_, js_result, l=layer: self.on_page_message(
+                l, ucm_, js_result))
+        self._load_uri(layer)
+
     def start(self):
-        for layer in self.layers:
-            ucm = layer.view.get_user_content_manager()
-            ucm.add_script(WebKit2.UserScript(
-                SHIM_JS,
-                WebKit2.UserContentInjectedFrames.ALL_FRAMES,
-                WebKit2.UserScriptInjectionTime.START,
-                None,
-                None,
-            ))
-            ucm.register_script_message_handler("mintland")
-            ucm.connect(
-                "script-message-received::mintland",
-                lambda ucm_, js_result, l=layer: self.on_page_message(
-                    l, ucm_, js_result))
-            self._load_uri(layer)
+        self._started = True
+        for layer in list(self.layers):
+            self._attach_layer_page(layer)
 
     def _load_uri(self, layer):
         # Новая страница начинает с чистого листа: иконки Nemo возвращаем
@@ -826,6 +972,10 @@ class ThemeHost:
                     self._log("platform-ready: %s" % e)
             # После возможного remap возвращаем «дырку» под кнопкой.
             self._apply_button_shapes()
+            try:
+                self.platform.on_layer_ready(layer)
+            except Exception as e:
+                self._log("layer-ready[%d]: %s" % (layer.index, e))
             return
         # Необязательные сообщения тем (JSON-строкой): кнопка пиксельной
         # комнаты и переключатель иконок.
