@@ -430,6 +430,8 @@ UI = {
         "monitor_name": "Монитор %d",
         "autostart": "Запускать при входе",
         "autostart_tooltip": "Запускать слой и значок в трее при входе в систему",
+        "front_layer": "Передний слой",
+        "front_layer_tooltip": "Эффекты поверх иконок; клики и правый клик проходят к рабочему столу",
         "tray_open": "Открыть Mintland",
         "tray_layer_on": "Включить слой",
         "tray_layer_off": "Выключить слой",
@@ -469,6 +471,8 @@ UI = {
         "monitor_name": "Monitor %d",
         "autostart": "Start at login",
         "autostart_tooltip": "Start the layer and tray icon when logging in",
+        "front_layer": "Front layer",
+        "front_layer_tooltip": "Effects above icons; clicks and right-click pass through to the desktop",
         "tray_open": "Open Mintland",
         "tray_layer_on": "Turn layer on",
         "tray_layer_off": "Turn layer off",
@@ -617,6 +621,7 @@ def load_state(themes):
         "ui_mode": "system",
         "font": "",
         "monitor_scale": [],
+        "front_layer": False,
         "params": {t["id"]: theme_defaults(t) for t in themes},
     }
     try:
@@ -632,6 +637,8 @@ def load_state(themes):
     font = data.get("font")
     if isinstance(font, str) and font.strip() and parse_font_desc(font.strip()):
         state["font"] = font.strip()
+    if isinstance(data.get("front_layer"), bool):
+        state["front_layer"] = data["front_layer"]
     scales = data.get("monitor_scale")
     if isinstance(scales, list):
         cleaned = []
@@ -672,6 +679,7 @@ def write_control(state, theme_id, themes, lang=None):
         "html": str((PROTO / theme["page"]).resolve()),
         "params": params,
         "monitor_scale": list(state.get("monitor_scale") or []),
+        "front": bool(state.get("front_layer", False)),
         "lang": lang if lang in UI else detect_lang(),
     }
     RUN.mkdir(parents=True, exist_ok=True)
@@ -1340,6 +1348,11 @@ class Switcher(Gtk.Window):
         self.autostart_check.set_active(autostart_enabled())
         self.autostart_check.connect("toggled", self._on_autostart_toggled)
         footer.pack_start(self.autostart_check, False, False, 0)
+        self.front_check = Gtk.CheckButton(label=t(self.lang, "front_layer"))
+        self.front_check.set_tooltip_text(t(self.lang, "front_layer_tooltip"))
+        self.front_check.set_active(bool(self.state.get("front_layer", False)))
+        self.front_check.connect("toggled", self._on_front_toggled)
+        footer.pack_start(self.front_check, False, False, 0)
         self.saved_label = Gtk.Label(label="")
         self.saved_label.set_xalign(1)
         footer.pack_end(self.saved_label, True, True, 0)
@@ -1874,6 +1887,9 @@ class Switcher(Gtk.Window):
         if hasattr(self, "autostart_check"):
             self.autostart_check.set_label(t(self.lang, "autostart"))
             self.autostart_check.set_tooltip_text(t(self.lang, "autostart_tooltip"))
+        if hasattr(self, "front_check"):
+            self.front_check.set_label(t(self.lang, "front_layer"))
+            self.front_check.set_tooltip_text(t(self.lang, "front_layer_tooltip"))
         if self._tray_items:
             self._refresh_tray(is_running())
         # Режим вида интерфейса.
@@ -2011,6 +2027,12 @@ class Switcher(Gtk.Window):
         if not ok:
             self.saved_label.set_text("")
         self._sync_autostart_widgets(source=btn)
+
+    def _on_front_toggled(self, btn):
+        if getattr(self, "_updating", False):
+            return
+        self.state["front_layer"] = bool(btn.get_active())
+        self._schedule_persist()
 
     def _sync_autostart_widgets(self, active=None, source=None):
         if active is None:

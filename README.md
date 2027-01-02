@@ -4,7 +4,7 @@
 
 **Mintland** рисует анимированную сцену под иконками рабочего стола. Сцена реагирует на положение иконок, а сами иконки остаются видимыми и кликабельными. В Cinnamon работает сразу: X11 (иконки Nemo) и Wayland (Cinnamon 6.8+ / Muffin 6.7.5+). На X11 также есть нативные интеграции для XFCE (патч xfdesktop), MATE (патч Caja) и KDE Plasma (плагин обоев), а также универсальный путь через Nemo на любом EWMH-WM. Тип сессии и адаптер рабочего стола определяются автоматически.
 
-**Версия:** v0.15.0 · **Пакет:** [`mintland_0.15.0_amd64.deb`](https://github.com/smartor777-sketch/mintland/releases/tag/v0.15.0)
+**Версия:** v0.16.0 · **Пакет:** [`mintland_0.16.0_amd64.deb`](https://github.com/smartor777-sketch/mintland/releases/tag/v0.16.0)
 
 Проект по мотивам [Deskland](https://github.com/BLEZZ0102/Deskland) и [Animated-Pixel-Wallpaper](https://github.com/NetWiis/Animated-Pixel-Wallpaper-).
 
@@ -17,6 +17,7 @@
 - **Масштаб слоёв по мониторам:** для каждого монитора можно выбрать 100–200% — элементы живых тем на 4K-экране не выглядят мелкими (Пиксельная комната сохраняет свой размер).
 - **Два бэкенда:** X11 (`DESKTOP`-окно, адаптеры рабочих столов) и Wayland (`wlr-layer-shell` + `nemo-desktop`), автовыбор по GDK display.
 - **Мультимонитор на X11 и Wayland:** на каждом мониторе свой слой-окно/сцена, свои иконки, workarea, авто-пауза и масштаб. На Wayland для каждого монитора создаётся отдельная layer-shell поверхность и отдельная кнопка-оверлей «показать/скрыть иконки»; поддержаны дробные масштабы 125%/150% и мониторы с разным масштабом.
+- **Передний кликопрозрачный слой (опция «Передний слой»):** прозрачные эффекты поверх иконок, но ниже обычных окон; пустая input-область пропускает клики и правый клик к Nemo/рабочему столу. Демо-страница рисует лёгкие искры/блики вокруг иконок и плавающие частицы, следит за новыми/перемещёнными иконками и ставится на паузу вместе со сценой.
 - **Нативные интеграции X11:** плагин обоев KDE Plasma (`native/kde`, ставится вместе с пакетом), патчи прозрачного фона для xfdesktop 4.20/4.18 (`native/xfce`) и Caja 1.26 (`native/mate`) — сцена работает под штатными иконками XFCE/MATE/KDE без Nemo.
 - **Без `gsettings`/`dconf`**: только собственные файлы в `~/.config/mintland` и `run/`/`~/.cache/mintland`.
 
@@ -67,10 +68,10 @@
 
 ## Установка
 
-Готовый пакет — в [Releases v0.15.0](https://github.com/smartor777-sketch/mintland/releases/tag/v0.15.0):
+Готовый пакет — в [Releases v0.16.0](https://github.com/smartor777-sketch/mintland/releases/tag/v0.16.0):
 
 ```bash
-sudo apt install ./mintland_0.15.0_amd64.deb
+sudo apt install ./mintland_0.16.0_amd64.deb
 ```
 
 Пакет ставит код в `/usr/lib/mintland`, темы и превью — в `/usr/share/mintland`, ярлык — в меню приложений, плагин обоев KDE — в `/usr/share/plasma/wallpapers/org.mintland.wallpaper`; исходники нативных интеграций и патчи — в `/usr/share/doc/mintland/native/`. Рабочие файлы (`control.json`, `wall.log`, `wall.pid`, `ready`) — в `~/.cache/mintland/`.
@@ -105,7 +106,7 @@ sudo apt install nemo libgtk-layer-shell0 x11-xserver-utils
 
 В каталоге [`native/`](native/README.md):
 
-- **KDE Plasma** — плагин обоев `native/kde/org.mintland.wallpaper` (`WallpaperItem` + `QtWebEngine`), уже установленный пакетом в `/usr/share/plasma/wallpapers/`; выбирается в настройках обоев Plasma. Берёт тему/параметры/язык из Mintland на лету, передаёт позиции иконок Plasma (ручные и автосетку) и сам ставит сцену на паузу через `org.kde.taskmanager`. Проверен на Debian 13 / Plasma 6.3.6 (X11 VM, canvas2D-темы).
+- **KDE Plasma** — плагин обоев `native/kde/org.mintland.wallpaper` (`WallpaperItem` + `QtWebEngine`), уже установленный пакетом в `/usr/share/plasma/wallpapers/`; выбирается в настройках обоев Plasma. Берёт тему/параметры/язык из Mintland на лету, передаёт позиции иконок Plasma (ручные и автосетку) и сам ставит сцену на паузу через `org.kde.taskmanager`. Проверен на Debian 13 / Plasma 6.3.6 в X11 VM и Wayland VM (canvas2D-темы: night, pixelroom).
 - **XFCE** — `native/xfce/xfdesktop-4.20-transparent-background.patch` (xfdesktop 4.20.x: Debian 13, Mint 27 / Ubuntu 26.04) и `native/xfce/xfdesktop-4.18-transparent-background.patch` (4.18.x: Ubuntu 24.04 / Mint 22): xfdesktop становится прозрачным, пока активен слой Mintland.
 - **MATE** — патч `native/mate/caja-1.26-transparent-background.patch`: прозрачный фон окна Caja при активном слое; проверено на Caja 1.26.4 (Debian 13, Mint 27) и 1.26.0 (Ubuntu 24.04 / Mint 22).
 
@@ -148,7 +149,7 @@ sudo apt install ../mintland_*_amd64.deb
 
 - **Cinnamon/X11 и Cinnamon/Wayland (6.8+ / Muffin 6.7.5+)** работают «из коробки».
 - **На X11 без Nemo:** XFCE/MATE — только с патчами из `native/xfce`/`native/mate` (есть версии для Debian 13, Mint 27/22 и Ubuntu 26.04/24.04) либо с Nemo в роли менеджера иконок (штатный xfdesktop/Caja при этом нужно отключить). KDE Plasma — встроенный плагин `native/kde` (тема/параметры, позиции иконок, авто-пауза; кнопка «показать/скрыть иконки» тем не управляет иконками Plasma) либо Nemo. На любом EWMH-WM работает путь через Nemo.
-- KDE-плагин проверен в VM на X11; Wayland-путь авто-паузы использует тот же `org.kde.taskmanager`, но отдельно в VM не проверялся. WebGL-темы в KDE в QEMU без GPU блокируются QtWebEngine.
+- KDE-плагин проверен в VM на X11 и Wayland (Plasma 6.3.6 / Debian 13): тема, параметры, позиции иконок и авто-пауза через `org.kde.taskmanager` работают; для KWin Wayland в QEMU с virtio-vga понадобились `KWIN_DRM_USE_MODIFIERS=0` и `KWIN_DRM_DISABLE_TRIPLE_BUFFERING=1`. WebGL-темы в KDE в QEMU без GPU блокируются QtWebEngine.
 - На X11 и Wayland поддерживается несколько мониторов: на каждом свой слой-окно/поверхность и сцена, свои иконки, workarea и авто-пауза. На X11 проверено в VM с двумя мониторами на XFCE и MATE, на Wayland — на живом Cinnamon с двумя мониторами (eDP-1 + HDMI-1): сцены и иконки на обоих, авто-пауза только перекрытого монитора, кнопки Пиксельной комнаты на обоих мониторах; проверены дробные масштабы 125%/150% и смешанные (125% + 200%, 125% + 100%, 150% + 100%). Для каждого монитора в переключателе задаётся свой масштаб слоя (100–200%); он применяется к живым темам, кроме Пиксельной комнаты. Динамическое подключение/отключение мониторов, смена раскладки и масштаба поддерживаются на лету: слои пересобираются автоматически без перезапуска процесса (проверено на живом Wayland; на X11 используется тот же механизм через Gdk/RandR). В KDE-плагине пока используется основной монитор.
 - **Мониторы с разной высотой/разрешением:** если мониторы выровнены по верхнему краю и имеют разную высоту (например, встроенный 1920×1080 и внешний 3840×2160), курсор переходит с высокого внешнего монитора на низкий встроенный только в области их пересечения по высоте (верхние 1080 px). В нижней части внешнего монитора слева экрана нет, поэтому курсор упирается в границу — это особенность раскладки X11, а не Mintland или темы. Чтобы курсор переходил на любой высоте, задайте мониторам одинаковую логическую высоту (разрешение или масштаб) либо другое взаимное расположение.
 - На Wayland (Cinnamon) кнопка «показать/скрыть иконки» работает через OVERLAY-поверхность и `org.Cinnamon.Eval` (hover-анимация кнопки не проигрывается); дробное и смешанное масштабирование 125%/150% проверено; детали — в [`docs/WAYLAND.md`](docs/WAYLAND.md).
@@ -172,8 +173,7 @@ sudo apt install ../mintland_*_amd64.deb
 
 **Дальше:**
 
-- передний кликопрозрачный слой;
-- проверка KDE-плагина в Wayland-VM и отправка патчей xfdesktop/Caja в upstream.
+- ответы по upstream issue xfdesktop/Caja (и PR, если примут).
 
 ## Лицензия
 

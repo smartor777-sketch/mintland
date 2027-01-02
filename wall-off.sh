@@ -83,6 +83,7 @@ if pgrep -f 'deskwall --create' >/dev/null; then
     pkill -KILL -f 'deskwall --create' 2>/dev/null
 fi
 rm -f "$RUN/ready"
+rm -f "$RUN/nemo-ready"
 
 # 3. Проверка чистоты: наших процессов не осталось
 LEFT="$(pgrep -f 'mintland/themehost\.py' | tr '\n' ' ')"

@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<script>
+/* Хост-мост: совместимость с окном темы (window.chrome.webview). */
+(function () {
+    if (window.chrome && window.chrome.webview) return;
+    if (!/[?&]wallpaper=1/.test(location.search)) return;
+    var listeners = [];
+    window.chrome = { webview: {
+        addEventListener: function (type, cb) {
+            if (type === 'message') listeners.push(cb);
+        },
+        postMessage: function (msg) {
+            try { console.log('MINTLAND_MSG:' + String(msg)); } catch (e) {}
+        }
+    } };
+    window.__mintlandRecv = function (json) {
+        for (var i = 0; i < listeners.length; i++) {
+            try { listeners[i]({ data: json }); } catch (e) {}
+        }
+    };
+})();
+</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mintland · передний слой</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+  #art { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block;
+         background: transparent; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="art"></canvas>
+<script>
+(function () {
+  'use strict';
+  var QS = new URLSearchParams(location.search);
+  var FREEZE = QS.has('freeze');
+  var cv = document.getElementById('art');
+  var ctx = cv.getContext('2d');
+  var W = 1, H = 1, dpr = 1;
+  var icons = [], iconsVisible = true;
+  var paused = false, raf = null, lastT = 0;
+  var themeId = '';
+  var palette = { r: 255, g: 238, b: 190 };
+
+  var PALETTES = {
+    beach:     { r: 255, g: 249, b: 220 },
+    meadow:    { r: 240, g: 255, b: 200 },
+    night:     { r: 170, g: 230, b: 255 },
+    forest:    { r: 220, g: 255, b: 180 },
+    worldmap:  { r: 255, g: 226, b: 150 },
+    pixelroom: { r: 255, g: 205, b: 130 }
+  };
+
+  function rnd(seed) {
+    var s = seed >>> 0;
+    return function () {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+  var rand = rnd(20270102);
+  var motes = [];
+  for (var i = 0; i < 28; i++) {
+    motes.push({
+      x: rand(), y: rand(),
+      r: 0.8 + rand() * 1.8,
+      vx: (rand() - 0.5) * 0.012,
+      vy: -0.006 - rand() * 0.018,
+      phase: rand() * Math.PI * 2,
+      speed: 0.4 + rand() * 0.9
+    });
+  }
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = Math.max(1, window.innerWidth);
+    H = Math.max(1, window.innerHeight);
+    cv.width = Math.round(W * dpr);
+    cv.height = Math.round(H * dpr);
+    cv.style.width = W + 'px';
+    cv.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function drawMotes(t) {
+    for (var i = 0; i < motes.length; i++) {
+      var m = motes[i];
+      // медленное плавное движение; при паузе кадры не рисуются
+      var x = ((m.x + m.vx * t * 0.001) % 1 + 1) % 1;
+      var y = ((m.y + m.vy * t * 0.001) % 1 + 1) % 1;
+      var tw = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * 0.001 * m.speed + m.phase));
+      var a = 0.10 + 0.28 * tw;
+      var px = x * W, py = y * H;
+      var rr = m.r * 6;
+      var g = ctx.createRadialGradient(px, py, 0, px, py, rr);
+      g.addColorStop(0, 'rgba(' + palette.r + ',' + palette.g + ',' + palette.b + ',' + a.toFixed(3) + ')');
+      g.addColorStop(1, 'rgba(' + palette.r + ',' + palette.g + ',' + palette.b + ',0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(px, py, rr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawIconGlow(ic, idx, t) {
+    var pad = 7;
+    var x = ic.x - pad, y = ic.y - pad, w = ic.w + pad * 2, h = ic.h + pad * 2;
+    if (w <= 0 || h <= 0) return;
+    var r = Math.min(18, w * 0.22, h * 0.22);
+    var pulse = 0.5 + 0.5 * Math.sin(t * 0.0018 + idx * 1.7);
+    var a = 0.12 + 0.10 * pulse;
+    ctx.save();
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = 'rgba(' + palette.r + ',' + palette.g + ',' + palette.b + ',' + a.toFixed(3) + ')';
+    ctx.shadowColor = 'rgba(' + palette.r + ',' + palette.g + ',' + palette.b + ',' + (a * 1.8).toFixed(3) + ')';
+    ctx.shadowBlur = 10;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x, y, w, h, r);
+    else {
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    // маленькие искры у углов иконки
+    var corners = [
+      [ic.x + 5, ic.y + 5, 0.3],
+      [ic.x + ic.w - 5, ic.y + 6, 1.9],
+      [ic.x + 6, ic.y + ic.h - 6, 3.4],
+      [ic.x + ic.w - 6, ic.y + ic.h - 5, 4.7]
+    ];
+    for (var c = 0; c < corners.length; c++) {
+      var sp = 0.5 + 0.5 * Math.sin(t * 0.0022 * (1 + (idx % 3) * 0.17) + corners[c][2]);
+      var sa = Math.max(0, (sp - 0.55) / 0.45) * 0.55;
+      if (sa <= 0.01) continue;
+      var cx = corners[c][0], cy = corners[c][1];
+      var len = 3.5 + 3.5 * sp;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(' + palette.r + ',' + palette.g + ',' + palette.b + ',' + sa.toFixed(3) + ')';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(cx - len, cy); ctx.lineTo(cx + len, cy);
+      ctx.moveTo(cx, cy - len); ctx.lineTo(cx, cy + len);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function render(t) {
+    ctx.clearRect(0, 0, W, H);
+    drawMotes(t);
+    if (iconsVisible) {
+      for (var i = 0; i < icons.length; i++) drawIconGlow(icons[i], i, t);
+    }
+  }
+
+  function frame(now) {
+    raf = null;
+    if (paused || FREEZE) return;
+    if (now - lastT < 32) { schedule(); return; }
+    lastT = now;
+    render(now);
+    schedule();
+  }
+
+  function schedule() {
+    if (raf || paused || FREEZE) return;
+    raf = requestAnimationFrame(frame);
+  }
+
+  function handle(m) {
+    if (!m || !m.t) return;
+    if (m.t === 'pause') {
+      paused = !!m.v;
+      if (!paused) schedule(); else render(performance.now());
+      return;
+    }
+    if (m.t === 'theme') {
+      themeId = String(m.v || '');
+      palette = PALETTES[themeId] || palette;
+      render(performance.now());
+      return;
+    }
+    if (m.t !== 'icons') return;
+    var k = (typeof m.s === 'number' && m.s > 0) ? m.s : (window.devicePixelRatio || 1);
+    iconsVisible = !!m.vis;
+    icons = (m.r || []).map(function (q) {
+      return {
+        x: q[0] / k, y: q[1] / k,
+        w: (q[2] - q[0]) / k, h: (q[3] - q[1]) / k
+      };
+    });
+    render(performance.now());
+  }
+
+  resize();
+  addEventListener('resize', function () { resize(); render(performance.now()); });
+  render(0);
+  schedule();
+
+  var host = window.chrome && window.chrome.webview;
+  if (host) {
+    host.addEventListener('message', function (ev) {
+      try { handle(JSON.parse(ev.data)); } catch (e) { /* ignore */ }
+    });
+    host.postMessage('ready');
+  }
+})();
+</script>
+</body>
+</html>

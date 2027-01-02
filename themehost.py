@@ -269,6 +269,7 @@ class Layer:
         self.zoom = 1.0         # пользовательский масштаб слоя для монитора
         self.ready = False
         self.mapped = False
+        self.is_front = False
         self.paused = False
         self.button_rect = None
         self.last_icons = None
@@ -338,6 +339,10 @@ class ThemeHost:
         # общие для всех мониторов, поэтому состояние скрытия одно.
         self.icons_hidden = False
         self.monitor_scales = []
+        self.front_enabled = False
+        self.front_layers = []
+        self._front_wait_t0 = None
+        self._front_missing_logged = False
         self._layers_built = False
         self._started = False
         self._rgba_visual = None
@@ -391,6 +396,8 @@ class ThemeHost:
             self.lang = data.get("lang")
         self.monitor_scales = self._parse_monitor_scales(
             data.get("monitor_scale"))
+        if "front" in data:
+            self.front_enabled = bool(data.get("front"))
         self.control_seq = data.get("seq")
         self._log("control init: theme=%s html=%s" % (self.theme_id, self.html_path.name))
 
@@ -549,7 +556,100 @@ class ThemeHost:
         self._monitor_timer = GLib.timeout_add(
             500, self._rebuild_layers_timeout)
 
+    def _destroy_front_layers(self):
+        old = list(self.front_layers)
+        self.front_layers = []
+        if old:
+            self._log("front: destroy %d layers" % len(old))
+        for layer in old:
+            if layer.icons_timer is not None:
+                try:
+                    GLib.source_remove(layer.icons_timer)
+                except Exception:
+                    pass
+                layer.icons_timer = None
+            try:
+                self.platform.layer_removed(layer)
+            except Exception:
+                pass
+            try:
+                if layer.view is not None:
+                    layer.view.stop_loading()
+            except Exception:
+                pass
+            try:
+                if layer.win is not None:
+                    layer.win.destroy()
+            except Exception:
+                pass
+
+    def _front_page_path(self):
+        if not self.front_enabled:
+            return None
+        base = self.html_path.parent
+        if self.theme_id:
+            cand = base / ("front-%s.html" % self.theme_id)
+            if cand.is_file():
+                return cand
+        cand = base / "front.html"
+        return cand if cand.is_file() else None
+
+    def _create_front_layers(self):
+        if self.front_layers or not self.front_enabled or not self.layers:
+            return
+        path = self._front_page_path()
+        if path is None:
+            if not self._front_missing_logged:
+                self._front_missing_logged = True
+                self._log("front: no front page in %s" % self.html_path.parent)
+            return
+        self._front_missing_logged = False
+        created = []
+        for main in list(self.layers):
+            front = Layer(self, main.monitor, main.index)
+            front.is_front = True
+            front.zoom = self._scale_for_index(front.index)
+            created.append(front)
+            self.front_layers.append(front)
+            self._create_layer_window(front, self._rgba_visual)
+        for front in created:
+            try:
+                self.platform.after_show_post_events(
+                    front, front.win.get_window() if front.win else None)
+            except Exception as e:
+                self._log("front after-show[%d]: %s" % (front.index, e))
+            try:
+                self._attach_layer_page(front, front=True)
+            except Exception as e:
+                self._log("front attach[%d]: %s" % (front.index, e))
+        self._log("front: created %d layers" % len(created))
+
+    def poll_front(self):
+        if self._cleaned:
+            return True
+        if not self.front_enabled:
+            if self.front_layers:
+                self._destroy_front_layers()
+            self._front_wait_t0 = None
+            return True
+        if self.front_layers:
+            return True
+        if not self.layers or not all(l.ready for l in self.layers):
+            self._front_wait_t0 = None
+            return True
+        if self._front_wait_t0 is None:
+            self._front_wait_t0 = time.monotonic()
+        marker = (RUNTIME / "nemo-ready").is_file()
+        if not marker and time.monotonic() - self._front_wait_t0 < 8.0:
+            return True
+        if not marker:
+            self._log("front: nemo-ready marker missing, creating anyway")
+        self._front_wait_t0 = None
+        self._create_front_layers()
+        return True
+
     def _teardown_layers(self):
+        self._destroy_front_layers()
         old = list(self.layers)
         self.layers = []
         self._layers_built = False
@@ -625,6 +725,7 @@ class ThemeHost:
         GLib.timeout_add(2000, self.poll_icons)
         GLib.timeout_add(1000, self.poll_pause)
         GLib.timeout_add(1000, self.poll_monitors)
+        GLib.timeout_add(500, self.poll_front)
         GLib.timeout_add(500, self.poll_control)
         GLib.timeout_add(2000, self.poll_stats)
         GLib.timeout_add_seconds(600, self._health)
@@ -683,6 +784,8 @@ class ThemeHost:
         """
         if layer is not None:
             layer.mapped = True
+            if getattr(layer, "is_front", False):
+                return False
         if self._ready_written:
             return False
         if (not self._layers_built or not self.layers or
@@ -829,7 +932,7 @@ class ThemeHost:
                 return
             self.icons_hidden = True
         self._log("icons: %s" % ("hidden" if self.icons_hidden else "shown"))
-        for layer in list(self.layers):
+        for layer in list(self.layers) + list(self.front_layers):
             self._send_icons_state(layer, force=True)
         self._apply_button_shapes()
 
@@ -855,6 +958,10 @@ class ThemeHost:
         if self._cleaned:
             return
         self._cleaned = True
+        try:
+            self._destroy_front_layers()
+        except Exception:
+            pass
         if self._monitor_timer is not None:
             try:
                 GLib.source_remove(self._monitor_timer)
@@ -871,7 +978,8 @@ class ThemeHost:
         except Exception:
             pass
 
-    def _attach_layer_page(self, layer):
+    def _attach_layer_page(self, layer, front=False):
+        layer.is_front = bool(front)
         ucm = layer.view.get_user_content_manager()
         ucm.add_script(WebKit2.UserScript(
             SHIM_JS,
@@ -893,29 +1001,37 @@ class ThemeHost:
             self._attach_layer_page(layer)
 
     def _load_uri(self, layer):
-        # Новая страница начинает с чистого листа: иконки Nemo возвращаем
-        # на место, кнопку и её Input-область сбрасываем.
+        is_front = bool(getattr(layer, "is_front", False))
         layer.ready = False
         layer.last_icons = None
-        try:
-            self._reset_icons_ui(layer)
-        except Exception:
-            pass
-        self._apply_layer_zoom(layer)
+        if is_front:
+            page = self._front_page_path()
+            if page is None:
+                return
+            self._apply_layer_zoom(layer)
+        else:
+            # Новая страница начинает с чистого листа: иконки Nemo возвращаем
+            # на место, кнопку и её Input-область сбрасываем.
+            try:
+                self._reset_icons_ui(layer)
+            except Exception:
+                pass
+            self._apply_layer_zoom(layer)
+            page = self.html_path
         # Версия по mtime: WebKit кэширует file:// и после правки темы
         # показывал старую страницу. Считаем максимум по самой странице
         # и по её скриптам — иначе обновлённый engine.js не подхватывался.
         try:
-            ver = int(self.html_path.stat().st_mtime)
+            ver = int(page.stat().st_mtime)
         except OSError:
             ver = 0
         try:
-            for extra in self.html_path.parent.glob("*.js"):
+            for extra in page.parent.glob("*.js"):
                 ver = max(ver, int(extra.stat().st_mtime))
-            for extra in self.html_path.parent.glob("*/*.js"):
+            for extra in page.parent.glob("*/*.js"):
                 ver = max(ver, int(extra.stat().st_mtime))
             # ES-модули тем (например, pixelroom/*.mjs и pixelroom/engine/*.mjs)
-            for extra in self.html_path.parent.rglob("*.mjs"):
+            for extra in page.parent.rglob("*.mjs"):
                 ver = max(ver, int(extra.stat().st_mtime))
         except OSError:
             pass
@@ -936,8 +1052,9 @@ class ThemeHost:
         except Exception:
             pass
 
-        uri = "file://" + str(self.html_path) + "?wallpaper=1&v=" + str(ver)
-        self._log("loading " + uri)
+        uri = ("file://" + str(page) + "?wallpaper=1&v=" + str(ver) +
+               ("&front=1" if is_front else ""))
+        self._log(("loading front " if is_front else "loading ") + uri)
         layer.view.load_uri(uri)
 
     def on_page_message(self, layer, ucm, js_result):
@@ -950,6 +1067,22 @@ class ThemeHost:
             pass
         text = (text or "").strip()
         self._log("page-msg: " + text[:60])
+        if getattr(layer, "is_front", False):
+            if text != "ready":
+                return
+            layer.ready = True
+            self.send_lang(layer)
+            self.send(json.dumps({"t": "theme", "v": self.theme_id or ""},
+                                 separators=(",", ":")), layer)
+            main = next((l for l in self.layers if l.index == layer.index), None)
+            should = bool(main.paused) if main is not None else False
+            layer.paused = should
+            self.send(json.dumps({"t": "pause", "v": should},
+                                 separators=(",", ":")), layer)
+            layer.last_icons = None
+            self.poll_icons(immediate=True)
+            self.send_icons_now(layer)
+            return
         if text == "ready":
             layer.ready = True
             self.send_settings(layer=layer)
@@ -1078,7 +1211,7 @@ class ThemeHost:
         self.send(payload, layer)
 
     def _apply_icons(self, rects):
-        for layer in list(self.layers):
+        for layer in list(self.layers) + list(self.front_layers):
             if not layer.ready:
                 continue
             layer.icon_rects = self._icons_for_layer(layer, rects)
@@ -1102,7 +1235,8 @@ class ThemeHost:
 
     def send_icons_now(self, layer=None):
         """Отправить раскладку немедленно — без дебаунса."""
-        targets = [layer] if layer is not None else list(self.layers)
+        targets = ([layer] if layer is not None
+                   else list(self.layers) + list(self.front_layers))
         for target in targets:
             if target.icons_timer is not None:
                 GLib.source_remove(target.icons_timer)
@@ -1128,6 +1262,16 @@ class ThemeHost:
         if lang in ("ru", "en") and lang != self.lang:
             self.lang = lang
             self.send_lang()
+
+        if "front" in data:
+            new_front = bool(data.get("front"))
+            if new_front != self.front_enabled:
+                self.front_enabled = new_front
+                self._front_wait_t0 = None
+                self._front_missing_logged = False
+                self._log("control: front=%s" % new_front)
+                if not new_front:
+                    self._destroy_front_layers()
 
         if "monitor_scale" in data:
             new_scales = self._parse_monitor_scales(data.get("monitor_scale"))
@@ -1156,6 +1300,10 @@ class ThemeHost:
                 for layer in list(self.layers):
                     layer.last_icons = None
                     self._load_uri(layer)
+                for layer in list(self.front_layers):
+                    layer.last_icons = None
+                    self._load_uri(layer)
+                self._front_missing_logged = False
                 return True
 
         self._log("control: apply settings theme=%s" % self.theme_id)
@@ -1206,6 +1354,16 @@ class ThemeHost:
                     self._log("pause=%s" % ("1" if should else "0"))
                 self.send(json.dumps({"t": "pause", "v": should},
                                      separators=(",", ":")), layer)
+        main_by_index = {l.index: l for l in self.layers}
+        for front in list(self.front_layers):
+            if not front.ready:
+                continue
+            main = main_by_index.get(front.index)
+            should = bool(main.paused) if main is not None else False
+            if should != front.paused:
+                front.paused = should
+                self.send(json.dumps({"t": "pause", "v": should},
+                                     separators=(",", ":")), front)
         if (changed or
                 getattr(self.platform, "backend", "") == "wayland"):
             # На Wayland прозрачная кнопка-OVERLAY не должна висеть поверх
@@ -1303,7 +1461,8 @@ class ThemeHost:
             pass
 
     def send(self, json_str: str, layer=None):
-        targets = [layer] if layer is not None else list(self.layers)
+        targets = ([layer] if layer is not None
+                   else list(self.layers) + list(self.front_layers))
         js = "__mintlandRecv('%s')" % json_str.replace("'", "\\'")
         for target in targets:
             if not getattr(target, "ready", False):

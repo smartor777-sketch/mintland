@@ -127,6 +127,11 @@ systemctl --user restart plasma-plasmashell.service
 - **Примечание:** кнопка «показать/скрыть иконки» тем (например, в
   «Пиксельной комнате») в KDE не управляет иконками Plasma — ими владеет
   plasmashell; сообщения `toggle-icons` плагин игнорирует.
+- **Wayland-VM (Debian 13, Plasma 6.3.6):** плагин проверен и в Wayland-сессии
+  (`night.html`, `pixelroom.html`, позиции иконок Folder View, авто-пауза
+  `pause=1/0` через `org.kde.taskmanager`). В QEMU с virtio-vga для KWin
+  Wayland нужны `KWIN_DRM_USE_MODIFIERS=0` и
+  `KWIN_DRM_DISABLE_TRIPLE_BUFFERING=1`.
 
 Проверено в VM Debian 13.8 / Plasma 6.3.6 (X11): загрузка `night.html` и
 `pixelroom.html`, смена темы и параметров на лету, передача позиций иконок
@@ -141,7 +146,7 @@ systemctl --user restart plasma-plasmashell.service
   и Mint включён по умолчанию). Проверка идёт по свойству `_MINTLAND_LAYER`
   на корневом окне X11.
 - KDE-плагин требует Plasma 6 и `qml6-module-qtwebengine`; проверен в VM на
-  X11. В QEMU без GPU QtWebEngine блокирует WebGL2 — проверяйте WebGL-темы
+  X11 и Wayland. В QEMU без GPU QtWebEngine блокирует WebGL2 — проверяйте WebGL-темы
   на реальном GPU.
 - Авто-пауза и кнопка «показать/скрыть иконки» для xfdesktop/Caja используют
   тот же `X11WindowDesktop`-адаптер, что и Nemo; в KDE авто-пауза своя (через

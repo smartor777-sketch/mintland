@@ -120,6 +120,13 @@ class X11Platform(Platform):
                 host._log("xid err: %s" % e)
                 host.xid = None
         host._set_layer_input()
+        if getattr(host, "is_front", False):
+            try:
+                win = host.win.get_window() if getattr(host, "win", None) else None
+                if win is not None:
+                    win.raise_()
+            except Exception:
+                pass
         # Патченные xfdesktop/Caja становятся прозрачными, пока свойство
         # _MINTLAND_LAYER установлено на корневом окне.
         x11lib.set_layer_property(True)

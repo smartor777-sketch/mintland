@@ -1,3 +1,33 @@
+mintland (0.16.0) unstable; urgency=medium
+
+  * Front click-through layer: optional per-monitor transparent layer above
+    desktop icons and below normal windows. New "Front layer" checkbox in the
+    switcher (state front_layer / control front). Creates separate WebView
+    per monitor loading prototype/front.html (or front-<theme>.html); input
+    region is empty so clicks/right-click pass through to Nemo/desktop.
+    Messages: icons (same updated icon rects/new icons), theme, lang, pause
+    synced with the main layer. On Wayland lies in BOTTOM layer and is created
+    after Nemo restart (wall-on writes run/nemo-ready) so it stacks above icons
+    but below normal windows; hotplug rebuilds it. On X11 uses ARGB DESKTOP
+    window raised above icons.
+  * Demo front page prototype/front.html: transparent canvas with subtle
+    floating motes and icon sparkle/glow following every icon (including new
+    and moved icons), paused with the main scene.
+  * Verified live on Cinnamon Wayland (eDP-1 150%, 1280x720 logical): front
+    layer created after nemo-ready marker with namespace mintland-front;
+    screenshots with front on/off show golden outlines and sparkles around
+    icons plus drifting motes above icons; live toggle destroys/recreates the
+    layer; new/removed desktop file handled without errors.
+  * KDE Plasma 6.3.6 Wayland VM test (Debian 13, QEMU virtio-vga with
+    KWIN_DRM_USE_MODIFIERS=0 and KWIN_DRM_DISABLE_TRIPLE_BUFFERING=1):
+    org.mintland.wallpaper renders night.html under Plasma icons, live theme
+    switch to pixelroom.html works, icon positions from Folder View align,
+    auto-pause via org.kde.taskmanager logs pause=1 with a fullscreen XWayland
+    window and pause=0 after closing it. Settings/theme restored to night and
+    VM powered off.
+
+ -- Alex <smartor777@gmail.com>  Sat, 02 Jan 2027 15:30:00 +0300
+
 mintland (0.15.0) unstable; urgency=medium
 
   * Autostart: new "Start at login" checkbox in the switcher footer writes

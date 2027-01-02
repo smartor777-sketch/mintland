@@ -434,3 +434,37 @@ Verified live on Cinnamon Wayland: the `org.x.StatusIcon.mintland` tray service
 registers; `--tray` starts with no visible window; sending `activate` to
 `switcher.sock` shows the window with the autostart checkbox (same process);
 the autostart file is created with the right `Exec` and removed when disabled.
+
+
+## 15. Front click-through layer (02.01.2027, v0.16.0)
+
+The “Front layer” option (`settings.json: front_layer`, `control.json: front`)
+creates an extra transparent layer per monitor above the icons and below
+normal windows. Its input region is empty, so clicks, right-click on the
+desktop and icon drag-and-drop pass through to Nemo/desktop. The layer receives
+the same `icons` rectangles, theme, language and pause messages; new and moved
+icons are picked up automatically. The demo page `prototype/front.html` draws
+soft outlines/sparkles around icons and drifting motes. On Wayland it is
+created after Nemo restarts (`run/nemo-ready` marker) and stays in the `BOTTOM`
+layer; hotplug recreates it.
+
+Verified live on Cinnamon Wayland (eDP-1 150%, 1280×720 logical): the layer is
+created with the `mintland-front` namespace; screenshots with the layer on show
+golden outlines/sparkles around icons and motes above icons; disabling destroys
+the layer; live toggling works; creating/removing a test desktop file causes no
+errors.
+
+## 16. KDE plugin in a Wayland VM (02.01.2027, v0.16.0)
+
+VM: Debian 13, Plasma 6.3.6, Wayland session (LightDM `user-session=plasma`,
+kwin_wayland + plasmashell), QEMU virtio-vga. KWin Wayland in QEMU needed
+`KWIN_DRM_USE_MODIFIERS=0` and `KWIN_DRM_DISABLE_TRIPLE_BUFFERING=1` (without
+them KWin failed to create a framebuffer and the screen stayed black).
+
+Verified: `org.mintland.wallpaper` renders `night.html` under Plasma icons
+(`Test1.txt` icon and panel work); switching the theme to `pixelroom.html` via
+`settings.json` applies live (6 FPS room, Icons: ON button); Folder View icon
+positions align with the icon; auto-pause via `org.kde.taskmanager`: a
+fullscreen XWayland window (`xmessage 1280x800`) logs
+`Mintland wallpaper: pause=1`, closing it logs `pause=0`. Settings restored to
+`night`, VM powered off.

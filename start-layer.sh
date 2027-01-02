@@ -100,6 +100,7 @@ export GDK_BACKEND="$BACKEND"
 HTML="${DESKLAND_HTML:-$DATA/prototype/flat.html}"
 [ -f "$HTML" ] || notify_err "Тема не найдена: $HTML"
 rm -f "$RUN/ready"
+rm -f "$RUN/nemo-ready"
 
 # хост: X11 — окно типа DESKTOP, Wayland — layer-shell; WebKit рисует сцену.
 # Используется аппаратное ускорение (WebGL2 через Mesa); софтверный рендер

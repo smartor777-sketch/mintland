@@ -69,9 +69,11 @@ class WaylandPlatform(Platform):
             display = Gdk.Display.get_default()
             if display is not None:
                 monitor = display.get_primary_monitor() or display.get_monitor(0)
+        is_front = bool(getattr(host, "is_front", False))
+        ns = "mintland-front" if is_front else "mintland-wall"
         ls.init_for_window(host.win)
         ls.set_layer(host.win, layershell.LAYER_BOTTOM)
-        ls.set_namespace(host.win, "mintland-wall")
+        ls.set_namespace(host.win, ns)
         ls.set_keyboard_mode(host.win, layershell.KEYBOARD_NONE)
         ls.set_exclusive_zone(host.win, -1)
         for edge in (layershell.EDGE_LEFT, layershell.EDGE_RIGHT,
@@ -80,8 +82,8 @@ class WaylandPlatform(Platform):
         if monitor is not None:
             ls.set_monitor(host.win, monitor)
         self._layer_shell = ls
-        host._log("layer=bottom namespace=mintland-wall monitor=%s" %
-                  getattr(host, "index", 0))
+        host._log("layer=bottom namespace=%s monitor=%s" %
+                  (ns, getattr(host, "index", 0)))
 
     def configure_geometry(self, host, monitor, geom):
         # Размер задаёт композитор по якорям; move() на Wayland не работает.
@@ -113,6 +115,8 @@ class WaylandPlatform(Platform):
         host._set_layer_input()
 
     def layer_removed(self, layer):
+        if getattr(layer, "is_front", False):
+            return
         try:
             self._destroy_button_overlay(getattr(layer, "index", 0))
         except Exception:

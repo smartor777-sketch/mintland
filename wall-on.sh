@@ -92,6 +92,7 @@ done
 sleep 0.5
 rm -f "$PIDF"
 rm -f "$RUN/ready"
+rm -f "$RUN/nemo-ready"
 
 # 2. Окружение: Wayland-бэкенд пока рассчитан на Cinnamon; на X11 подходит
 #    любой EWMH-WM, а адаптер рабочего стола выбирается отдельно.
@@ -241,4 +242,5 @@ if [ "$BACKEND" = wayland ]; then
     fi
 fi
 
+touch "$RUN/nemo-ready" 2>/dev/null || true
 say "Слой включён (PID $PID)."
