@@ -1248,6 +1248,14 @@ function applyLayout(kind) {
 /* ======================================================================
    Размеры и главный цикл
    ====================================================================== */
+function applyCanvasScale(scale) {
+  renderScale = scale;
+  const box = cv.getBoundingClientRect();
+  cv.width = Math.max(1, Math.round((box.width || W) * scale));
+  cv.height = Math.max(1, Math.round((box.height || H) * scale));
+  cv._scale = scale;
+}
+
 function resize() {
   W = innerWidth; H = innerHeight;
   // Предпросмотр: страница размечается по размеру всего рабочего стола и
@@ -1261,8 +1269,8 @@ function resize() {
   // масштабе 150% это 1706,67, а innerWidth округляется до 1707. Иначе
   // холст на пиксель шире экрана, браузер масштабирует всю картинку и она
   // становится мутной.
-  const box = cv.getBoundingClientRect();
-  cv.width = Math.round((box.width || W) * scale); cv.height = Math.round((box.height || H) * scale); cv._scale = scale;
+  maxRenderScale = scale;
+  applyCanvasScale(scale);
   Gw = Math.ceil(W / STEP) + 2; Gh = Math.ceil(H / STEP) + 2;
   buildNoise();
   allocField();
@@ -1270,6 +1278,23 @@ function resize() {
 
 const T0 = performance.now();
 let lastT = 0, fpsEMA = 0, frameN = 0, frameMs = 0;
+// Адаптивное качество WebGL: если кадр стабильно не укладывается в бюджет,
+// снижаем разрешение канваса (до 55% от исходного), а на быстрой машине
+// возвращаем обратно. В предпросмотре не трогаем.
+let maxRenderScale = 1, renderScale = 1, slowTicks = 0, fastTicks = 0;
+function tuneQuality() {
+  if (FREEZE || !WALL || frameMs <= 0) return;
+  if (frameMs > 27) { slowTicks += 10; fastTicks = 0; }
+  else if (frameMs < 13) { fastTicks += 10; slowTicks = 0; }
+  else { slowTicks = 0; fastTicks = 0; }
+  if (slowTicks >= 40 && renderScale > maxRenderScale * 0.55) {
+    applyCanvasScale(Math.max(maxRenderScale * 0.55, renderScale * 0.85));
+    frameMs = 0; slowTicks = 0; fastTicks = 0;
+  } else if (fastTicks >= 120 && renderScale < maxRenderScale) {
+    applyCanvasScale(Math.min(maxRenderScale, renderScale * 1.08));
+    frameMs = 0; slowTicks = 0; fastTicks = 0;
+  }
+}
 const px = new Uint8Array(4);
 let paused = false;                              // программа сообщила: окно развёрнуто / во весь экран → пауза
 // В заморозке время кадра задаёт внешний код (window.__renderAt).
@@ -1283,7 +1308,7 @@ function renderFrame(now, dt) {
   curMix = e < 0.5 ? 2 * e * e : 1 - Math.pow(-2 * e + 2, 2) / 2;
   dtFrame = dt;
   draw(now);
-  if (++frameN % 10 === 0) updateStats();
+  if (++frameN % 10 === 0) { updateStats(); tuneQuality(); }
 }
 function frame(now) {
   // В заморозке цикл тоже живёт: без регулярных кадров композитор не

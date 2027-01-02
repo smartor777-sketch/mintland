@@ -1266,7 +1266,7 @@
     this._roadsForPlacement = [];
     this._needsWorldRebuild = false;
     this._iconChangedAt = 0;
-    this._rebuildDelay = 320;
+    this._rebuildDelay = 500;
     this._reserved = [];
     this._buildSprites();
   }

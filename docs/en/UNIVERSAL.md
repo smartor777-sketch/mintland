@@ -492,3 +492,24 @@ fullscreen XWayland window (`xmessage 1280x800`) logs
 Verified live on Cinnamon Wayland (eDP-1 150%, single monitor): the scene and
 front layer load without errors, desktop file create/delete is handled, and
 `NemoIcons.collect()` returns the current list.
+
+
+## 18. Performance optimization, stage 2 (02.01.2027, v0.18.0)
+
+- **`night.html`:** the static sky and aurora buffer were already cached;
+  now the moon with its halo and craters is rendered once into a DPR-aware
+  sprite and each frame only does a `drawImage` with a slight scale pulse.
+  Per-frame moon gradients/arcs are gone.
+- **`flat.html` / `meadow.html` / `forest.html`:** adaptive WebGL canvas
+  resolution. `frameMs` is sampled every 20 frames (with `readPixels` to
+  synchronise); if frames stay slower than 27 ms, render scale steps down (to
+  55% of max), and when frames are faster than 13 ms it recovers to max.
+  Preview (`WALL=false`) and `?freeze=1` are excluded; field/noise textures
+  and the forest tree layer (separate canvas with its own scale) are not
+  recreated.
+- **`paper/worldmap`:** the world is already baked into `base` and `display`;
+  the full world rebuild delay after icon movement was increased from 320 to
+  500 ms while icon islands/mask still update immediately.
+- Verified: JS syntax of all changed themes via `node --check`; live Cinnamon
+  Wayland theme switching meadow → night → beach → meadow → forest → worldmap
+  → beach without `load-failed`/errors, scene and front layer load.

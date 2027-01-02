@@ -1,3 +1,22 @@
+mintland (0.18.0) unstable; urgency=medium
+
+  * Performance, stage 2 (static baking / adaptive quality):
+    - night.html: moon and its halo are pre-rendered once into a sprite
+      (with DPR) and drawn with a single drawImage; per-frame radial
+      gradients/arcs for the moon are gone. Static sky and the aurora
+      buffer cache remain as before.
+    - flat.html / meadow.html / forest.html: adaptive WebGL render scale.
+      Frame time is sampled every 20 frames; if it stays >27 ms the canvas
+      backing resolution steps down (to 55% of max), and recovers toward max
+      when frames are <13 ms. Preview (non-wallpaper) and freeze modes are
+      untouched.
+    - paper/worldmap: delayed full world rebuild after icon movement
+      increased 320 -> 500 ms; overlay/islands still update immediately.
+  * JS syntax checked with node --check; live Wayland theme smoke tests
+    (meadow, night, pixelroom, paper, forest, flat) with no load errors.
+
+ -- Alex <smartor777@gmail.com>  Sat, 02 Jan 2027 16:40:00 +0300
+
 mintland (0.17.0) unstable; urgency=medium
 
   * Performance, icon updates: adapters/gio_desktop.py now reads gvfs icon

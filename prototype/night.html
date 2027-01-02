@@ -203,6 +203,7 @@
   /* ---------- статичное небо ---------- */
 
   var sky = null;
+  var moonSprite = null, moonSpriteKey = '';
   var stars = [], twinklers = [];
 
   function buildSky() {
@@ -264,37 +265,55 @@
     hills(g);
 
     sky = c;
+    moonSprite = null;
   }
 
-  function drawMoon(t) {
-    if (!P.moon) return;
-    moon(ctx, t);
-  }
-
-  function moon(g, t) {
-    var mx = W * 0.815, my = H * 0.335;
+  // Луна и её ореол не меняются по форме — рисуем один раз в спрайт,
+  // а каждый кадр только drawImage с лёгким «дыханием» масштаба.
+  function buildMoonSprite() {
     var mr = Math.max(22, Math.min(W, H) * 0.038);
+    var R = mr * 7.3;
+    var key = [mr.toFixed(2), dpr.toFixed(2)].join(':');
+    if (moonSprite && moonSpriteKey === key) return;
+    moonSpriteKey = key;
+    var c = document.createElement('canvas');
+    c.width = Math.max(2, Math.ceil(2 * R * dpr));
+    c.height = Math.max(2, Math.ceil(2 * R * dpr));
+    var g = c.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.translate(R, R);
 
-    var pulse = 1 + 0.06 * Math.sin((t || 0) * 0.00022);
-    var glow = g.createRadialGradient(mx, my, mr * 0.8, mx, my, mr * 7 * pulse);
+    var glow = g.createRadialGradient(0, 0, mr * 0.8, 0, 0, mr * 7);
     glow.addColorStop(0.00, 'rgba(214,232,255,0.20)');
     glow.addColorStop(0.30, 'rgba(170,200,245,0.09)');
     glow.addColorStop(1.00, 'rgba(140,175,235,0)');
     g.fillStyle = glow;
-    g.beginPath(); g.arc(mx, my, mr * 7, 0, TAU); g.fill();
+    g.beginPath(); g.arc(0, 0, mr * 7, 0, TAU); g.fill();
 
-    var disc = g.createRadialGradient(mx - mr * 0.35, my - mr * 0.4, mr * 0.15, mx, my, mr);
+    var disc = g.createRadialGradient(-mr * 0.35, -mr * 0.4, mr * 0.15, 0, 0, mr);
     disc.addColorStop(0.00, '#fdfeff');
     disc.addColorStop(0.70, '#e8eef8');
     disc.addColorStop(1.00, '#c6d3e8');
     g.fillStyle = disc;
-    g.beginPath(); g.arc(mx, my, mr, 0, TAU); g.fill();
+    g.beginPath(); g.arc(0, 0, mr, 0, TAU); g.fill();
 
-    // Пара кратеров — чтобы луна не выглядела плоским кружком.
     g.fillStyle = 'rgba(176,192,214,0.55)';
-    g.beginPath(); g.arc(mx - mr * 0.30, my + mr * 0.10, mr * 0.20, 0, TAU); g.fill();
-    g.beginPath(); g.arc(mx + mr * 0.26, my - mr * 0.28, mr * 0.13, 0, TAU); g.fill();
-    g.beginPath(); g.arc(mx + mr * 0.10, my + mr * 0.42, mr * 0.09, 0, TAU); g.fill();
+    g.beginPath(); g.arc(-mr * 0.30, mr * 0.10, mr * 0.20, 0, TAU); g.fill();
+    g.beginPath(); g.arc(mr * 0.26, -mr * 0.28, mr * 0.13, 0, TAU); g.fill();
+    g.beginPath(); g.arc(mr * 0.10, mr * 0.42, mr * 0.09, 0, TAU); g.fill();
+    moonSprite = c;
+  }
+
+  function drawMoon(t) {
+    if (!P.moon) return;
+    var mr = Math.max(22, Math.min(W, H) * 0.038);
+    var R = mr * 7.3;
+    buildMoonSprite();
+    if (!moonSprite) return;
+    var pulse = 1 + 0.03 * Math.sin((t || 0) * 0.00022);
+    var mx = W * 0.815, my = H * 0.335;
+    ctx.drawImage(moonSprite, mx - R * pulse, my - R * pulse,
+                  R * 2 * pulse, R * 2 * pulse);
   }
 
   function hills(g) {
