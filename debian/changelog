@@ -1,3 +1,21 @@
+mintland (0.10.0) unstable; urgency=medium
+
+  * X11 multi-monitor: ThemeHost creates one layer window/WebView per
+    RandR/Xinerama monitor (Layer state per monitor); control/settings/lang
+    are broadcast, icons are collected once and filtered/translated to each
+    monitor, workarea and auto-pause are evaluated per monitor, and button
+    holes for Nemo/Caja support multiple monitors (complement_rects_many).
+  * X11 auto-pause: maximized/fullscreen windows pause only the monitor they
+    cover (80% threshold), other monitors keep running.
+  * Tested in QEMU/KVM VMs with two virtual 640x800 RandR monitors on MATE
+    (Caja): layer windows on both monitors, icons on both monitors,
+    per-monitor pause, toggle-icons from the second monitor, workarea;
+    verified on XFCE (patched xfdesktop) too; single-monitor regression and
+    Caja/XFCE wallpaper restore checked.
+  * Docs: document X11 multi-monitor support and limitations.
+
+ -- Alex <smartor777@gmail.com>  Sat, 02 Jan 2027 11:05:00 +0300
+
 mintland (0.9.0) unstable; urgency=medium
 
   * Switcher: add interface font selection (family, size, style) with a

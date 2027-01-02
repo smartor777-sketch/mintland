@@ -128,6 +128,45 @@ def complement_rects(w, h, hole):
     return rects
 
 
+def complement_rects_many(w, h, holes):
+    """Прямоугольники окна w×h без нескольких «дырок» (l, t, r, b)."""
+    clipped = []
+    for hole in holes or ():
+        x1 = max(0, min(w, int(hole[0])))
+        y1 = max(0, min(h, int(hole[1])))
+        x2 = max(0, min(w, int(hole[2])))
+        y2 = max(0, min(h, int(hole[3])))
+        if x1 < x2 and y1 < y2:
+            clipped.append((x1, y1, x2, y2))
+    if not clipped:
+        return [(0, 0, w, h)]
+    if len(clipped) == 1:
+        return complement_rects(w, h, clipped[0])
+    xs = {0, w}
+    ys = {0, h}
+    for x1, y1, x2, y2 in clipped:
+        xs.update((x1, x2))
+        ys.update((y1, y2))
+    xs = sorted(xs)
+    ys = sorted(ys)
+    rects = []
+    for yi in range(len(ys) - 1):
+        y1, y2 = ys[yi], ys[yi + 1]
+        if y2 <= y1:
+            continue
+        cy = (y1 + y2) / 2.0
+        for xi in range(len(xs) - 1):
+            x1, x2 = xs[xi], xs[xi + 1]
+            if x2 <= x1:
+                continue
+            cx = (x1 + x2) / 2.0
+            if any(hx1 < cx < hx2 and hy1 < cy < hy2
+                   for hx1, hy1, hx2, hy2 in clipped):
+                continue
+            rects.append((x1, y1, x2 - x1, y2 - y1))
+    return rects
+
+
 class X11Connection:
     """Одно соединение с X-сервером; контекстный менеджер."""
 

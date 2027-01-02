@@ -231,6 +231,39 @@ Native integrations without Nemo are finished and verified in VMs
   separately in a VM.
 
 Still open: upstreaming the xfdesktop/Caja patches, KDE plugin testing in a
-Wayland VM, and multi-monitor configurations. xfdesktop/Caja reuse the common
-`X11WindowDesktop` adapter (ordering, input hole, hiding icons); in KDE Plasma
-icons are owned by plasmashell, so the themes' hide-icons button is inactive.
+Wayland VM, and Wayland/KDE multi-monitor support. xfdesktop/Caja reuse the
+common `X11WindowDesktop` adapter (ordering, input hole, hiding icons); in KDE
+Plasma icons are owned by plasmashell, so the themes' hide-icons button is
+inactive.
+
+## 9. X11: multiple monitors (02.01.2027, v0.10.0)
+
+`themehost.py` now has a `Layer` class: on X11 it creates a separate `DESKTOP`
+window and `WebView` for every monitor from `Gdk.Display.get_n_monitors()`
+(RandR/Xinerama), each with its own `scale`, `workarea`, auto-pause and button
+rectangle. Settings/language/stats are broadcast to all layers; icons are
+collected once and filtered/translated into each monitor's local coordinates;
+for Nemo/Caja input holes are cut for all monitors' buttons
+(`complement_rects_many`). A maximized/fullscreen window pauses only the monitor
+it covers (80% threshold); the other monitors keep animating.
+
+Verified in a QEMU/KVM Debian 13 Xorg VM with two virtual 640×800 RandR
+monitors on one 1280×800 screen (`xrandr --setmonitor`):
+
+- **MATE / Caja (patched):** two `mintland-wall` layers (640×800+0+0 and
+  +640+0) showing independent scenes; icons on both monitors (moved an icon to
+  `metadata::caja-icon-position=700,100`); the Beach theme builds its island
+  around the right-monitor icon; each monitor's `workarea` respects the top
+  panel; `pixelroom` draws its button and scene on both monitors; clicking the
+  right-monitor button hides/shows icons; a fullscreen window on the right
+  monitor logs `pause[m1]=1` (left stays active), on the left `pause[m0]=1`.
+- **XFCE / xfdesktop 4.20.1 (patched):** two layers with independent scenes,
+  icons and panel work; after `wall-off.sh` wallpapers are restored on both
+  monitors.
+- **Single-monitor regression (MATE/Caja):** one 1280×800 layer, icons, theme,
+  live theme switch and auto-pause `pause=1` → `pause=0`.
+
+Limitations: dynamic monitor hotplug/layout changes at runtime are not handled
+yet (restart the layer); the Wayland backend and KDE plugin still create a
+single primary-monitor layer; xfdesktop icon positions on the second monitor
+were not verified separately (layers and wallpaper restore were).

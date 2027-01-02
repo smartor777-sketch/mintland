@@ -4,7 +4,7 @@
 
 **Mintland** рисует анимированную сцену под иконками рабочего стола. Сцена реагирует на положение иконок, а сами иконки остаются видимыми и кликабельными. В Cinnamon работает сразу: X11 (иконки Nemo) и Wayland (Cinnamon 6.8+ / Muffin 6.7.5+). На X11 также есть нативные интеграции для XFCE (патч xfdesktop), MATE (патч Caja) и KDE Plasma (плагин обоев), а также универсальный путь через Nemo на любом EWMH-WM. Тип сессии и адаптер рабочего стола определяются автоматически.
 
-**Версия:** v0.9.0 · **Пакет:** [`mintland_0.9.0_amd64.deb`](https://github.com/smartor777-sketch/mintland/releases/tag/v0.9.0)
+**Версия:** v0.10.0 · **Пакет:** [`mintland_0.10.0_amd64.deb`](https://github.com/smartor777-sketch/mintland/releases/tag/v0.10.0)
 
 Проект по мотивам [Deskland](https://github.com/BLEZZ0102/Deskland) и [Animated-Pixel-Wallpaper](https://github.com/NetWiis/Animated-Pixel-Wallpaper-).
 
@@ -65,10 +65,10 @@
 
 ## Установка
 
-Готовый пакет — в [Releases v0.9.0](https://github.com/smartor777-sketch/mintland/releases/tag/v0.9.0):
+Готовый пакет — в [Releases v0.10.0](https://github.com/smartor777-sketch/mintland/releases/tag/v0.10.0):
 
 ```bash
-sudo apt install ./mintland_0.9.0_amd64.deb
+sudo apt install ./mintland_0.10.0_amd64.deb
 ```
 
 Пакет ставит код в `/usr/lib/mintland`, темы и превью — в `/usr/share/mintland`, ярлык — в меню приложений, плагин обоев KDE — в `/usr/share/plasma/wallpapers/org.mintland.wallpaper`; исходники нативных интеграций и патчи — в `/usr/share/doc/mintland/native/`. Рабочие файлы (`control.json`, `wall.log`, `wall.pid`, `ready`) — в `~/.cache/mintland/`.
@@ -95,7 +95,7 @@ sudo apt install nemo libgtk-layer-shell0 x11-xserver-utils
 
 ### Как устроены бэкенды
 
-**X11:** платформенный слой вынесен в `adapters/` (`X11Platform`, EWMH через ctypes `libX11`, провайдеры иконок Nemo/Caja/XFCE/Pcmanfm-qt, адаптеры порядка окон). `themehost.py` создаёт окно типа `DESKTOP`; `nemo-desktop` (или патченный xfdesktop/Caja) рисует иконки поверх. `xprop`/`xwininfo`/`wmctrl` в X11-пути больше не обязательны. Подробности и матрица тестов — в [`docs/UNIVERSAL.md`](docs/UNIVERSAL.md).
+**X11:** платформенный слой вынесен в `adapters/` (`X11Platform`, EWMH через ctypes `libX11`, провайдеры иконок Nemo/Caja/XFCE/Pcmanfm-qt, адаптеры порядка окон). `themehost.py` создаёт окно типа `DESKTOP` — по одному на каждый монитор X11 (RandR/Xinerama); иконки фильтруются и переводятся в координаты своего монитора, `workarea` и авто-пауза считаются отдельно по монитору. `nemo-desktop` (или патченный xfdesktop/Caja) рисует иконки поверх. `xprop`/`xwininfo`/`wmctrl` в X11-пути больше не обязательны. Подробности и матрица тестов — в [`docs/UNIVERSAL.md`](docs/UNIVERSAL.md).
 
 **Wayland:** `themehost.py` создаёт `wlr-layer-shell`-поверхность в слое `BOTTOM` через `layershell.py` (ctypes-обёртка над `libgtk-layer-shell.so.0`). На Cinnamon 6.8 фоновая поверхность в `BACKGROUND` перекрывается фоновым демоном, поэтому после появления сцены (`run/ready`) `wall-on.sh` перезапускает `nemo-desktop` — его новая поверхность ложится выше сцены, и иконки остаются кликабельными. Кнопка «показать/скрыть иконки» работает через отдельную прозрачную OVERLAY-поверхность по прямоугольнику кнопки и `org.Cinnamon.Eval` (скрытие/показ актора окна Nemo). Авто-пауза берёт список окон через D-Bus `org.cinnamon.Muffin.Debug.ListWindows` (fallback — `cinnamon-list-windows --json`). Подробности и ограничения — в [`docs/WAYLAND.md`](docs/WAYLAND.md).
 
@@ -147,7 +147,7 @@ sudo apt install ../mintland_*_amd64.deb
 - **Cinnamon/X11 и Cinnamon/Wayland (6.8+ / Muffin 6.7.5+)** работают «из коробки».
 - **На X11 без Nemo:** XFCE/MATE — только с патчами из `native/xfce`/`native/mate` (есть версии для Debian 13, Mint 27/22 и Ubuntu 26.04/24.04) либо с Nemo в роли менеджера иконок (штатный xfdesktop/Caja при этом нужно отключить). KDE Plasma — встроенный плагин `native/kde` (тема/параметры, позиции иконок, авто-пауза; кнопка «показать/скрыть иконки» тем не управляет иконками Plasma) либо Nemo. На любом EWMH-WM работает путь через Nemo.
 - KDE-плагин проверен в VM на X11; Wayland-путь авто-паузы использует тот же `org.kde.taskmanager`, но отдельно в VM не проверялся. WebGL-темы в KDE в QEMU без GPU блокируются QtWebEngine.
-- Только основной монитор; мультимониторные нативные интеграции не проверялись.
+- На X11 поддерживается несколько мониторов: на каждом свой слой-окно и сцена, свои иконки, workarea и авто-пауза (проверено в VM с двумя мониторами на XFCE и MATE). Динамическое подключение/смена раскладки мониторов на лету пока не обрабатывается — нужен перезапуск слоя. На Wayland и в KDE-плагине пока используется основной монитор.
 - На Wayland (Cinnamon) кнопка «показать/скрыть иконки» работает через OVERLAY-поверхность и `org.Cinnamon.Eval` (hover-анимация кнопки не проигрывается); дробное масштабирование 125%/150% не проверялось; детали — в [`docs/WAYLAND.md`](docs/WAYLAND.md).
 - На X11 с Nemo `nemo-desktop` должен быть запущен **до** слоя, а после выключения `wall-off.sh` перезапускает `nemo-desktop`. С патченными xfdesktop/Caja этого не требуется. На Wayland `wall-on.sh` перезапускает Nemo после появления сцены, чтобы его поверхность легла выше.
 - Активная сцена нагружает одно ядро (~65%); на 20-поточной машине это ~3% общего CPU. Для работы от батареи держите окно развёрнутым — сработает авто-пауза (~0.5% одного ядра).

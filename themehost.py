@@ -254,6 +254,57 @@ class StatsCollector:
             'uptime': self._uptime(),
         }
 
+class Layer:
+    """Одно окно-слой на один монитор (X11 — по окну на монитор)."""
+
+    def __init__(self, host, monitor, index=0):
+        self.host = host
+        self.monitor = monitor
+        self.index = index
+        self.geom = monitor.get_geometry() if monitor is not None else None
+        self.win = None
+        self.view = None
+        self.xid = None
+        self.scale = 1
+        self.ready = False
+        self.paused = False
+        self.button_rect = None
+        self.last_icons = None
+        self.icons_timer = None
+        self.icon_rects = []
+        self._monitor_rect = None
+
+    def _log(self, msg):
+        self.host._log(msg)
+
+    def _gdk_monitor(self):
+        return self.monitor
+
+    def monitor_rect(self):
+        """Прямоугольник монитора в физических пикселях (с кэшем)."""
+        if self._monitor_rect is not None:
+            return self._monitor_rect
+        if self.host.platform is None:
+            return None
+        rect = self.host.platform.monitor_rect(self)
+        if rect is None and self.monitor is not None:
+            g = self.monitor.get_geometry()
+            s = self.scale or 1
+            rect = (g.x * s, g.y * s, g.width * s, g.height * s)
+        if rect is not None:
+            self._monitor_rect = rect
+        return rect
+
+    def _set_layer_input(self):
+        self.host._set_layer_input(self)
+
+    def _toggle_icons(self):
+        self.host._toggle_icons()
+
+    def is_own_window(self, win):
+        return self.host._is_own_window(win)
+
+
 class ThemeHost:
     # Сколько ждать после последнего изменения раскладки, прежде чем слать
     # её сцене. 700 мс — как у Wololand: достаточно, чтобы отсечь
@@ -275,23 +326,15 @@ class ThemeHost:
         self.theme_id = None
         self.params = {}
         self.control_seq = None
-        self.win = None
-        self.view = None
-        self.xid = None
-        self.last_icons = None
-        self._icons_timer = None
-        self._monitor_rect = None
+        self.layers = []
+        self._platform_ready_called = False
         self._nemo_alive = True
         self._nemo_misses = 0
         self._nemo_notified = False
         self.started_at = time.time()
-        self.paused = False
-        self.scale = 1
-        # Кнопка темы «показать/скрыть иконки»: прямоугольник в физ. пикселях
-        # и признак, что окно nemo-desktop сейчас скрыто.
-        self.button_rect = None
+        # Кнопка темы «показать/скрыть иконки»: окно nemo-desktop/иконки
+        # общие для всех мониторов, поэтому состояние скрытия одно.
         self.icons_hidden = False
-        self._icon_rects = []
         self._cleaned = False
         # Язык подписей темы: из control.json (его пишет switcher.py),
         # иначе — сохранённый выбор в ~/.config/mintland/lang или системная
@@ -344,52 +387,37 @@ class ThemeHost:
         self.platform = make_platform(self.backend, self._requested_desktop)
         self.desktop_id = self.platform.desktop_id
         self._log(self.platform.log_summary())
-        self.win = Gtk.Window(title=MARKER)
-        self.win.set_decorated(False)
-        self.win.set_accept_focus(False)
-        self.win.set_focus_on_map(False)
-        self.platform.prepare_window(self)
 
         screen = Gdk.Screen.get_default()
         rgba_visual = screen.get_rgba_visual() if screen else None
-        if rgba_visual is not None:
-            self.win.set_visual(rgba_visual)
-            self.win.set_app_paintable(True)
-
-        self.view = WebKit2.WebView()
-        # Тема грузится с file:// и подтягивает PNG-ассеты (пальмы, мальчик,
-        # котёнок). Без этого WebKit может запретить доступ к соседним файлам.
-        try:
-            ws = self.view.get_settings()
-            ws.set_allow_file_access_from_file_urls(True)
-        except Exception:
-            pass
-        self.view.set_hexpand(True)
-        self.view.set_vexpand(True)
-        rgba = Gdk.RGBA(0, 0, 0, 0)
-        try:
-            self.view.set_background_color(rgba)
-        except Exception:
-            pass
-        self.view.connect("load-failed", self._on_load_failed)
-        self.view.connect("load-changed", self._on_load_changed)
-        self.win.add(self.view)
-
         display = Gdk.Display.get_default()
-        monitor = display.get_primary_monitor() or display.get_monitor(0)
-        geom = monitor.get_geometry() if monitor is not None else None
-        self.platform.configure_geometry(self, monitor, geom)
+        monitors = []
+        if display is not None:
+            if self.backend == "x11":
+                # На X11 — отдельный слой на каждый монитор (RandR/Xinerama).
+                for i in range(display.get_n_monitors()):
+                    m = display.get_monitor(i)
+                    if m is not None:
+                        monitors.append(m)
+            else:
+                # Wayland-бэкенд пока создаёт один слой на основном мониторе.
+                pm = display.get_primary_monitor() or display.get_monitor(0)
+                if pm is not None:
+                    monitors.append(pm)
+        if not monitors:
+            monitors = [None]
 
-        self.win.connect("map-event", self._on_map_event)
-        self.win.show_all()
-
-        gdkwin = self.win.get_window()
-        self.platform.after_show_pre_events(self, gdkwin)
+        for idx, monitor in enumerate(monitors):
+            layer = Layer(self, monitor, idx)
+            self.layers.append(layer)
+            self._create_layer_window(layer, rgba_visual)
 
         while Gtk.events_pending():
             Gtk.main_iteration()
 
-        self.platform.after_show_post_events(self, gdkwin)
+        for layer in self.layers:
+            self.platform.after_show_post_events(
+                layer, layer.win.get_window() if layer.win else None)
 
         # Порядок слоёв и «дырка» под кнопку применяются после ready от
         # страницы темы (см. on_page_message), когда сцена уже загружена.
@@ -402,6 +430,50 @@ class ThemeHost:
         GLib.timeout_add(2000, self.poll_stats)
         GLib.timeout_add_seconds(600, self._health)
         GLib.timeout_add_seconds(5, self._check_nemo)
+
+    def _create_layer_window(self, layer, rgba_visual):
+        layer.win = Gtk.Window(title=MARKER)
+        layer.win.set_decorated(False)
+        layer.win.set_accept_focus(False)
+        layer.win.set_focus_on_map(False)
+        self.platform.prepare_window(layer)
+
+        if rgba_visual is not None:
+            layer.win.set_visual(rgba_visual)
+            layer.win.set_app_paintable(True)
+
+        layer.view = WebKit2.WebView()
+        # Тема грузится с file:// и подтягивает PNG-ассеты (пальмы, мальчик,
+        # котёнок). Без этого WebKit может запретить доступ к соседним файлам.
+        try:
+            ws = layer.view.get_settings()
+            ws.set_allow_file_access_from_file_urls(True)
+        except Exception:
+            pass
+        layer.view.set_hexpand(True)
+        layer.view.set_vexpand(True)
+        rgba = Gdk.RGBA(0, 0, 0, 0)
+        try:
+            layer.view.set_background_color(rgba)
+        except Exception:
+            pass
+        layer.view.connect("load-failed", self._on_load_failed)
+        layer.view.connect("load-changed", self._on_load_changed)
+        layer.win.add(layer.view)
+
+        monitor = layer.monitor
+        geom = monitor.get_geometry() if monitor is not None else None
+        self.platform.configure_geometry(layer, monitor, geom)
+        if geom is not None:
+            self._log("layer %d: monitor %dx%d+%d+%d" % (
+                layer.index, geom.width, geom.height, geom.x, geom.y))
+        else:
+            self._log("layer %d: monitor unknown" % layer.index)
+
+        layer.win.connect("map-event", self._on_map_event)
+        layer.win.show_all()
+        gdkwin = layer.win.get_window()
+        self.platform.after_show_pre_events(layer, gdkwin)
 
     def _on_map_event(self, *_args):
         """Отметить готовность слоя (run/ready) для wall-on.sh."""
@@ -436,7 +508,15 @@ class ThemeHost:
     # показать — вернуть (XMapWindow). Сам процесс Nemo жив, окно и позиции
     # иконок сохраняются; следующий map возвращает его выше слоя.
 
-    def _set_layer_input(self):
+    def _is_own_window(self, win):
+        try:
+            win = int(win)
+        except (TypeError, ValueError):
+            return False
+        return any(layer.xid and int(layer.xid) == win
+                   for layer in self.layers)
+
+    def _set_layer_input(self, layer):
         """Input-область слоя: прямоугольники, которые разрешил платформенный
         адаптер (для Nemo/Caja — только кнопка темы; для Wayland/обоев — пусто).
 
@@ -446,14 +526,15 @@ class ThemeHost:
         ждёт в логических пикселях и сам умножает их на масштаб окна.
         """
         try:
-            gdkwin = self.win.get_window()
+            gdkwin = layer.win.get_window() if layer.win else None
         except Exception:
             gdkwin = None
         if gdkwin is None:
             return
         try:
             import cairo
-            rects = self.platform.layer_input_rects(self) if self.platform else []
+            rects = (self.platform.layer_input_rects(layer)
+                     if self.platform else [])
             reg = cairo.Region()
             if rects:
                 sf = gdkwin.get_scale_factor() or 1
@@ -468,13 +549,14 @@ class ThemeHost:
             self._log("layer-shape: %s" % e)
 
     def _apply_button_shapes(self):
-        self._set_layer_input()
+        for layer in list(self.layers):
+            self._set_layer_input(layer)
         try:
             self.platform.apply_desktop_input(self)
         except Exception as e:
             self._log("desktop-shape: %s" % e)
 
-    def _set_button_rect(self, rect):
+    def _set_button_rect(self, layer, rect):
         if not (isinstance(rect, (list, tuple)) and len(rect) == 4):
             return
         try:
@@ -483,7 +565,7 @@ class ThemeHost:
             return
         if r <= l or b <= t:
             return
-        mon = self.monitor_rect()
+        mon = layer.monitor_rect()
         if mon:
             mw, mh = mon[2], mon[3]
             l = max(0, min(mw - 1, l))
@@ -491,9 +573,9 @@ class ThemeHost:
             r = max(l + 1, min(mw, r))
             b = max(t + 1, min(mh, b))
         rect = [l, t, r, b]
-        if rect == self.button_rect:
+        if rect == layer.button_rect:
             return
-        self.button_rect = rect
+        layer.button_rect = rect
         self._log("button rect: %s" % rect)
         self._apply_button_shapes()
 
@@ -507,10 +589,13 @@ class ThemeHost:
             self._log("restore-icons: %s" % e)
         self.icons_hidden = False
 
-    def _reset_icons_ui(self):
+    def _reset_icons_ui(self, layer=None):
         """Сбросить кнопку/иконки при смене темы или выходе."""
-        self.button_rect = None
-        self._icon_rects = []
+        targets = [layer] if layer is not None else list(self.layers)
+        for target in targets:
+            target.button_rect = None
+            target.icon_rects = []
+            target.last_icons = None
         self._restore_icons()
         self._apply_button_shapes()
 
@@ -529,22 +614,27 @@ class ThemeHost:
                 return
             self.icons_hidden = True
         self._log("icons: %s" % ("hidden" if self.icons_hidden else "shown"))
-        self._send_icons_state(force=True)
+        for layer in list(self.layers):
+            self._send_icons_state(layer, force=True)
         self._apply_button_shapes()
 
-    def _workarea(self):
+    def _workarea(self, layer):
         """Рабочая область монитора в координатах окна слоя (физ. пиксели)."""
         if self.platform is None:
             return None
-        return self.platform.workarea(self)
+        return self.platform.workarea(layer)
 
-    def send_workarea(self):
-        wa = self._workarea()
-        if wa:
-            self.send(json.dumps({"t": "workarea", "v": wa}, separators=(",", ":")))
+    def send_workarea(self, layer=None):
+        targets = [layer] if layer is not None else list(self.layers)
+        for target in targets:
+            wa = self._workarea(target)
+            if wa:
+                self.send(json.dumps({"t": "workarea", "v": wa},
+                                     separators=(",", ":")), target)
 
-    def send_lang(self):
-        self.send(json.dumps({"t": "lang", "v": self.lang}, separators=(",", ":")))
+    def send_lang(self, layer=None):
+        self.send(json.dumps({"t": "lang", "v": self.lang}, separators=(",", ":")),
+                  layer)
 
     def _cleanup(self):
         if self._cleaned:
@@ -561,24 +651,29 @@ class ThemeHost:
             pass
 
     def start(self):
-        ucm = self.view.get_user_content_manager()
-        ucm.add_script(WebKit2.UserScript(
-            SHIM_JS,
-            WebKit2.UserContentInjectedFrames.ALL_FRAMES,
-            WebKit2.UserScriptInjectionTime.START,
-            None,
-            None,
-        ))
-        ucm.register_script_message_handler("mintland")
-        ucm.connect("script-message-received::mintland", self.on_page_message)
+        for layer in self.layers:
+            ucm = layer.view.get_user_content_manager()
+            ucm.add_script(WebKit2.UserScript(
+                SHIM_JS,
+                WebKit2.UserContentInjectedFrames.ALL_FRAMES,
+                WebKit2.UserScriptInjectionTime.START,
+                None,
+                None,
+            ))
+            ucm.register_script_message_handler("mintland")
+            ucm.connect(
+                "script-message-received::mintland",
+                lambda ucm_, js_result, l=layer: self.on_page_message(
+                    l, ucm_, js_result))
+            self._load_uri(layer)
 
-        self._load_uri()
-
-    def _load_uri(self):
+    def _load_uri(self, layer):
         # Новая страница начинает с чистого листа: иконки Nemo возвращаем
         # на место, кнопку и её Input-область сбрасываем.
+        layer.ready = False
+        layer.last_icons = None
         try:
-            self._reset_icons_ui()
+            self._reset_icons_ui(layer)
         except Exception:
             pass
         # Версия по mtime: WebKit кэширует file:// и после правки темы
@@ -602,7 +697,7 @@ class ThemeHost:
         # Отключаем дисковый кэш: обои читаются с локального диска,
         # кэш только мешает обновлениям (особенно ES-модулям).
         try:
-            ctx = self.view.get_context()
+            ctx = layer.view.get_context()
             # WebKitGTK 6+ / some 4.1 builds: set_cache_model on WebsiteDataManager
             dm = ctx.get_website_data_manager() if hasattr(ctx, 'get_website_data_manager') else None
             if dm and hasattr(WebKit2, 'CacheModel') and hasattr(dm, 'set_cache_model'):
@@ -610,16 +705,16 @@ class ThemeHost:
         except Exception:
             pass
         try:
-            self.view.get_settings().set_cache_model(
+            layer.view.get_settings().set_cache_model(
                 WebKit2.CacheModel.DOCUMENT_VIEWER)
         except Exception:
             pass
 
         uri = "file://" + str(self.html_path) + "?wallpaper=1&v=" + str(ver)
         self._log("loading " + uri)
-        self.view.load_uri(uri)
+        layer.view.load_uri(uri)
 
-    def on_page_message(self, ucm, js_result):
+    def on_page_message(self, layer, ucm, js_result):
         text = ""
         try:
             jv = js_result.get_js_value() if hasattr(js_result, "get_js_value") else None
@@ -630,22 +725,25 @@ class ThemeHost:
         text = (text or "").strip()
         self._log("page-msg: " + text[:60])
         if text == "ready":
-            self.send_settings()
-            self.send_lang()
-            self.send_workarea()
-            self.last_icons = None
+            layer.ready = True
+            self.send_settings(layer=layer)
+            self.send_lang(layer)
+            self.send_workarea(layer)
+            layer.last_icons = None
             self.poll_icons(immediate=True)
             # Первая раскладка нужна сразу: сцена стартует с пустым полем
             # и дорисовывает берег только через морфинг.
-            self.send_icons_now()
+            self.send_icons_now(layer)
             self.poll_pause()
             # Адаптер рабочего стола сам решает, нужно ли после появления
             # сцены поправить порядок окон (Nemo/Caja на X11) или ничего
             # не делать (Wayland, generic X11).
-            try:
-                self.platform.on_ready(self)
-            except Exception as e:
-                self._log("platform-ready: %s" % e)
+            if not self._platform_ready_called:
+                self._platform_ready_called = True
+                try:
+                    self.platform.on_ready(layer)
+                except Exception as e:
+                    self._log("platform-ready: %s" % e)
             # После возможного remap возвращаем «дырку» под кнопкой.
             self._apply_button_shapes()
             return
@@ -658,7 +756,7 @@ class ThemeHost:
         if not isinstance(msg, dict):
             return
         if msg.get("t") == "button":
-            self._set_button_rect(msg.get("r"))
+            self._set_button_rect(layer, msg.get("r"))
         elif msg.get("t") == "toggle-icons":
             self._toggle_icons()
 
@@ -700,53 +798,79 @@ class ThemeHost:
     def _bg_icons(self, rects):
         self._apply_icons(rects)
 
-    def _icons_payload(self):
+    def _icons_for_layer(self, layer, rects):
+        """Иконки в координатах окна слоя (физ. пиксели этого монитора)."""
+        origin_x = origin_y = 0
+        mw = mh = None
+        if layer.monitor is not None:
+            g = layer.monitor.get_geometry()
+            origin_x, origin_y = g.x, g.y
+            mw, mh = g.width, g.height
+        scale = layer.scale or 1
+        out = []
+        for l, t, r, b in rects:
+            if mw is not None:
+                x1 = max(float(l), float(origin_x))
+                y1 = max(float(t), float(origin_y))
+                x2 = min(float(r), float(origin_x + mw))
+                y2 = min(float(b), float(origin_y + mh))
+                if x2 <= x1 or y2 <= y1:
+                    continue
+                l, t, r, b = x1 - origin_x, y1 - origin_y, x2 - origin_x, y2 - origin_y
+            out.append([round(l * scale), round(t * scale),
+                        round(r * scale), round(b * scale)])
+        return out
+
+    def _icons_payload(self, layer):
         vis = not self.icons_hidden
         # Прямоугольники отдаём и при скрытых иконках: по ним тема
         # держит кнопку «показать/скрыть иконки» в свободном месте.
         return json.dumps({
             "t": "icons",
             "vis": vis,
-            "r": self._icon_rects,
-            "s": self.scale,
+            "r": layer.icon_rects,
+            "s": layer.scale,
         }, separators=(",", ":"))
 
-    def _send_icons_state(self, force=False):
-        payload = self._icons_payload()
-        if not force and payload == self.last_icons:
+    def _send_icons_state(self, layer, force=False):
+        payload = self._icons_payload(layer)
+        if not force and payload == layer.last_icons:
             return
-        self.last_icons = payload
-        self.send(payload)
+        layer.last_icons = payload
+        self.send(payload, layer)
 
     def _apply_icons(self, rects):
-        self._icon_rects = [[round(l * self.scale), round(t * self.scale),
-                             round(r * self.scale), round(b * self.scale)]
-                            for l, t, r, b in rects]
-        payload = self._icons_payload()
-        if payload == self.last_icons:
-            return
-        self.last_icons = payload
-        # Дебаунс: при перетаскивании иконки раскладка меняется десятки раз
-        # подряд, а пересчёт поля в сцене стоит ~30 мс. Ждём, пока движение
-        # прекратится, и отправляем один итоговый набор.
-        if self._icons_timer is not None:
-            GLib.source_remove(self._icons_timer)
-        self._icons_timer = GLib.timeout_add(self.ICONS_DEBOUNCE_MS,
-                                              self._flush_icons)
+        for layer in list(self.layers):
+            if not layer.ready:
+                continue
+            layer.icon_rects = self._icons_for_layer(layer, rects)
+            payload = self._icons_payload(layer)
+            if payload == layer.last_icons:
+                continue
+            layer.last_icons = payload
+            # Дебаунс: при перетаскивании иконки раскладка меняется десятки раз
+            # подряд, а пересчёт поля в сцене стоит ~30 мс. Ждём, пока движение
+            # прекратится, и отправляем один итоговый набор.
+            if layer.icons_timer is not None:
+                GLib.source_remove(layer.icons_timer)
+            layer.icons_timer = GLib.timeout_add(
+                self.ICONS_DEBOUNCE_MS, self._flush_icons, layer)
 
-    def _flush_icons(self):
-        self._icons_timer = None
-        if self.last_icons:
-            self.send(self.last_icons)
+    def _flush_icons(self, layer):
+        layer.icons_timer = None
+        if layer.last_icons:
+            self.send(layer.last_icons, layer)
         return False
 
-    def send_icons_now(self):
+    def send_icons_now(self, layer=None):
         """Отправить раскладку немедленно — без дебаунса."""
-        if self._icons_timer is not None:
-            GLib.source_remove(self._icons_timer)
-            self._icons_timer = None
-        if self.last_icons:
-            self.send(self.last_icons)
+        targets = [layer] if layer is not None else list(self.layers)
+        for target in targets:
+            if target.icons_timer is not None:
+                GLib.source_remove(target.icons_timer)
+                target.icons_timer = None
+            if target.last_icons:
+                self.send(target.last_icons, target)
 
     def poll_control(self):
         """Живое применение темы/параметров из control.json."""
@@ -772,22 +896,27 @@ class ThemeHost:
             p = Path(html)
             if p.is_file() and p.resolve() != self.html_path.resolve():
                 self.html_path = p
-                self.last_icons = None
                 self._log("control: switch theme=%s html=%s" % (self.theme_id, p.name))
-                self._load_uri()
+                for layer in list(self.layers):
+                    layer.last_icons = None
+                    self._load_uri(layer)
                 return True
 
         self._log("control: apply settings theme=%s" % self.theme_id)
         self.send_settings()
         return True
 
-    def send_settings(self):
+    def send_settings(self, layer=None):
         if not self.params:
             return
-        self.send(json.dumps({"t": "settings", "v": self.params}, separators=(",", ":")))
+        self.send(json.dumps({"t": "settings", "v": self.params},
+                             separators=(",", ":")), layer)
 
     def poll_pause(self):
-        self._run_bg("pause", self._should_pause)
+        layers = list(self.layers)
+        if not layers:
+            return True
+        self._run_bg("pause", lambda: [self._should_pause(l) for l in layers])
         return True
 
     def poll_stats(self):
@@ -801,30 +930,38 @@ class ThemeHost:
             pass
         return True
 
-    def _bg_pause(self, should):
-        if should != self.paused:
-            self.paused = should
-            self._log("pause=%s" % ("1" if should else "0"))
-            self.send(json.dumps({"t": "pause", "v": should}, separators=(",", ":")))
+    def _bg_pause(self, results):
+        if isinstance(results, bool):
+            results = [results]
+        if not isinstance(results, list):
+            return
+        for layer, should in zip(self.layers, results):
+            if not layer.ready:
+                continue
+            should = bool(should)
+            if should != layer.paused:
+                layer.paused = should
+                if len(self.layers) > 1:
+                    self._log("pause[m%d]=%s" % (
+                        layer.index, "1" if should else "0"))
+                else:
+                    self._log("pause=%s" % ("1" if should else "0"))
+                self.send(json.dumps({"t": "pause", "v": should},
+                                     separators=(",", ":")), layer)
 
-    def _should_pause(self) -> bool:
+    def _should_pause(self, layer) -> bool:
         if self.platform is None:
             return False
         try:
-            return bool(self.platform.should_pause(self))
+            return bool(self.platform.should_pause(layer))
         except Exception:
             return False
 
     def monitor_rect(self):
-        """Прямоугольник основного монитора в физических пикселях."""
-        if self._monitor_rect is not None:
-            return self._monitor_rect
-        if self.platform is None:
+        """Прямоугольник первого монитора в физических пикселях."""
+        if not self.layers:
             return None
-        rect = self.platform.monitor_rect(self)
-        if rect is not None:
-            self._monitor_rect = rect
-        return rect
+        return self.layers[0].monitor_rect()
 
     def _check_nemo(self):
         """Следить за живостью процесса иконок выбранного адаптера.
@@ -898,11 +1035,16 @@ class ThemeHost:
         except Exception:
             pass
 
-    def send(self, json_str: str):
-        try:
-            self.view.run_javascript("__mintlandRecv('%s')" % json_str.replace("'", "\\'"))
-        except Exception:
-            pass
+    def send(self, json_str: str, layer=None):
+        targets = [layer] if layer is not None else list(self.layers)
+        js = "__mintlandRecv('%s')" % json_str.replace("'", "\\'")
+        for target in targets:
+            if not getattr(target, "ready", False):
+                continue
+            try:
+                target.view.run_javascript(js)
+            except Exception:
+                pass
 
     def _log(self, msg):
         path = RUNTIME / "wall.log"

@@ -251,7 +251,11 @@ class WaylandPlatform(Platform):
             self._button_overlay_rect = None
 
     def apply_desktop_input(self, host):
-        self._update_button_overlay(host)
+        layers = list(getattr(host, "layers", None) or [])
+        if layers:
+            self._update_button_overlay(layers[0])
+        else:
+            self._update_button_overlay(host)
 
     def _update_button_overlay(self, host):
         if host.button_rect is None or self._layer_shell is None:

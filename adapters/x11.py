@@ -39,15 +39,49 @@ class X11Platform(Platform):
         host.win.set_skip_taskbar_hint(True)
         host.win.set_skip_pager_hint(True)
 
+    @staticmethod
+    def _xrandr_monitors():
+        """Список мониторов RandR: [(x, y, w, h), ...]."""
+        result = []
+        try:
+            out = subprocess.run(
+                ["xrandr", "--listmonitors"], capture_output=True,
+                text=True, timeout=5).stdout
+            for line in out.splitlines()[1:]:
+                for tok in line.split():
+                    if tok.count("/") < 2 or tok.count("+") < 2:
+                        continue
+                    parts = tok.split("+")
+                    segs = parts[0].split("/")
+                    try:
+                        w = int(segs[0])
+                        h = int(segs[1].split("x")[1])
+                        ox, oy = int(parts[1]), int(parts[2])
+                    except (IndexError, ValueError):
+                        continue
+                    result.append((ox, oy, w, h))
+                    break
+        except Exception:
+            pass
+        return result
+
     def configure_geometry(self, host, monitor, geom):
         if geom is not None:
             host.win.set_default_size(geom.width, geom.height)
             host.win.move(geom.x, geom.y)
-        host.scale = self._detect_scale(monitor, geom.width if geom else 0)
+        host.scale = self._detect_scale(
+            monitor, geom.width if geom else 0,
+            getattr(host, "index", 0))
 
     @staticmethod
-    def _detect_scale(monitor, logical_w):
+    def _detect_scale(monitor, logical_w, index=0):
         try:
+            monitors = X11Platform._xrandr_monitors()
+            if 0 <= index < len(monitors):
+                phys_w = monitors[index][2]
+                if logical_w > 0:
+                    return max(1, round(phys_w / logical_w))
+            # fallback: первый помеченный «*» монитор
             out = subprocess.run(
                 ["xrandr", "--listmonitors"], capture_output=True,
                 text=True, timeout=5).stdout
@@ -94,29 +128,11 @@ class X11Platform(Platform):
         x11lib.set_layer_property(False)
 
     def monitor_rect(self, host):
-        """Прямоугольник основного монитора в физических пикселях."""
-        try:
-            out = subprocess.run(
-                ["xrandr", "--listmonitors"], capture_output=True,
-                text=True, timeout=5).stdout
-            for line in out.splitlines()[1:]:
-                if "*" not in line:
-                    continue
-                # Формат: " 0: +*eDP-1 2560/344x1440/193+0+0  eDP-1"
-                for tok in line.split():
-                    if tok.count("/") < 2 or tok.count("+") < 2:
-                        continue
-                    parts = tok.split("+")
-                    segs = parts[0].split("/")
-                    try:
-                        w = int(segs[0])
-                        h = int(segs[1].split("x")[1])
-                        ox, oy = int(parts[1]), int(parts[2])
-                    except (IndexError, ValueError):
-                        continue
-                    return (ox, oy, w, h)
-        except Exception:
-            pass
+        """Прямоугольник монитора этого слоя в физических пикселях."""
+        monitors = self._xrandr_monitors()
+        idx = getattr(host, "index", 0)
+        if 0 <= idx < len(monitors):
+            return monitors[idx]
         # Fallback: Gdk-монитор (логические пиксели * масштаб).
         m = host._gdk_monitor()
         if m is not None:
@@ -161,13 +177,20 @@ class X11Platform(Platform):
         if not info:
             return False
         win = info.get("window")
-        if host.xid and win and int(win) == int(host.xid):
+        is_own = getattr(host, "is_own_window", None)
+        if win and is_own is not None and is_own(win):
             return False
         if info.get("ignored") or info.get("hidden"):
             return False
+        rect = info.get("rect")
+        mon = host.monitor_rect()
+        if not rect or not mon:
+            return False
         if info.get("maximized") or info.get("fullscreen"):
-            return True
-        return covers_desktop_rect(info.get("rect"), host.monitor_rect())
+            # На мультимониторе развёрнутое окно должно ставить на паузу
+            # только свой монитор (панель может отнимать часть высоты).
+            return covers_desktop_rect(rect, mon, threshold=80.0)
+        return covers_desktop_rect(rect, mon)
 
     def layer_input_rects(self, host):
         # Кнопка темы имеет смысл только если адаптер умеет вырезать её
@@ -181,7 +204,11 @@ class X11Platform(Platform):
 
     def apply_desktop_input(self, host):
         if self.desktop.supports_button_hole:
-            self.desktop.apply_input_hole(host)
+            holes_fn = getattr(self.desktop, "apply_input_holes", None)
+            if holes_fn is not None:
+                holes_fn(host)
+            else:
+                self.desktop.apply_input_hole(host)
 
     def log_summary(self):
         return "backend=x11 desktop=%s (%s) mode=%s" % (

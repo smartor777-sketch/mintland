@@ -11,7 +11,7 @@
 import time
 
 from .base import DesktopAdapter
-from .x11lib import X11Connection, complement_rects
+from .x11lib import X11Connection, complement_rects_many
 
 
 class X11WindowDesktop(DesktopAdapter):
@@ -56,10 +56,11 @@ class X11WindowDesktop(DesktopAdapter):
         except Exception:
             return False
 
-    def apply_input_hole(self, host):
-        """Input-область окна иконок: всё окно, кроме области кнопки."""
-        if not host.xid:
-            return
+    def apply_input_holes(self, host):
+        """Input-область окна иконок: всё окно, кроме кнопок всех слоёв."""
+        layers = list(getattr(host, "layers", None) or [])
+        if not layers:
+            layers = [host]
         xid = self.find_xid()
         if not xid:
             return
@@ -68,24 +69,29 @@ class X11WindowDesktop(DesktopAdapter):
                 geom = c.geometry(xid)
                 if not geom:
                     return
-                _nx, _ny, nw, nh = geom
-                if host.button_rect:
-                    l, t, r, b = host.button_rect
-                    hgeom = c.geometry(host.xid)
-                    if hgeom:
-                        hx, hy = hgeom[0], hgeom[1]
-                        # координаты «дырки» относительно окна иконок
-                        nx, ny = geom[0], geom[1]
-                        hole = (hx + int(l) - nx, hy + int(t) - ny,
-                                hx + int(r) - nx, hy + int(b) - ny)
-                        rects = complement_rects(nw, nh, hole)
-                    else:
-                        rects = [(0, 0, nw, nh)]
-                else:
-                    rects = [(0, 0, nw, nh)]
+                nx, ny, nw, nh = geom
+                holes = []
+                for layer in layers:
+                    if not getattr(layer, "button_rect", None):
+                        continue
+                    layer_xid = getattr(layer, "xid", None)
+                    if not layer_xid:
+                        continue
+                    hgeom = c.geometry(layer_xid)
+                    if not hgeom:
+                        continue
+                    hx, hy = hgeom[0], hgeom[1]
+                    l, t, r, b = layer.button_rect
+                    # координаты «дырки» относительно окна иконок
+                    holes.append((hx + int(l) - nx, hy + int(t) - ny,
+                                  hx + int(r) - nx, hy + int(b) - ny))
+                rects = complement_rects_many(nw, nh, holes)
                 c.shape_input_rects(xid, rects)
         except Exception as e:
             host._log("nemo-shape: %s" % e)
+
+    def apply_input_hole(self, host):
+        return self.apply_input_holes(host)
 
     def hide_icons(self, host):
         xid = self.find_xid()
