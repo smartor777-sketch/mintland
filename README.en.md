@@ -4,7 +4,7 @@
 
 **Mintland** draws an animated scene underneath the desktop icons. The scene reacts to icon positions, while the icons stay visible and clickable. It works out of the box on Cinnamon: X11 (Nemo icons) and Wayland (Cinnamon 6.8+ / Muffin 6.7.5+). On X11 there are also native integrations for XFCE (xfdesktop patch), MATE (Caja patch) and KDE Plasma (wallpaper plugin), plus a generic Nemo-based path on any EWMH WM. The session backend and desktop adapter are detected automatically.
 
-**Version:** v0.16.1 · **Package:** [`mintland_0.16.1_amd64.deb`](https://github.com/smartor777-sketch/mintland/releases/tag/v0.16.1)
+**Version:** v0.17.0 · **Package:** [`mintland_0.17.0_amd64.deb`](https://github.com/smartor777-sketch/mintland/releases/tag/v0.17.0)
 
 Inspired by [Deskland](https://github.com/BLEZZ0102/Deskland) and [Animated-Pixel-Wallpaper](https://github.com/NetWiis/Animated-Pixel-Wallpaper-).
 
@@ -68,10 +68,10 @@ Weather comes from Open-Meteo (no API key). The scene is recomputed only when th
 
 ## Installation
 
-Ready package: [Releases v0.16.1](https://github.com/smartor777-sketch/mintland/releases/tag/v0.16.1):
+Ready package: [Releases v0.17.0](https://github.com/smartor777-sketch/mintland/releases/tag/v0.17.0):
 
 ```bash
-sudo apt install ./mintland_0.16.1_amd64.deb
+sudo apt install ./mintland_0.17.0_amd64.deb
 ```
 
 The package installs code into `/usr/lib/mintland`, themes and previews into `/usr/share/mintland`, the menu entry, the KDE wallpaper plugin into `/usr/share/plasma/wallpapers/org.mintland.wallpaper`, and native integration sources/patches into `/usr/share/doc/mintland/native/`. Runtime files (`control.json`, `wall.log`, `wall.pid`, `ready`) live in `~/.cache/mintland/`.
@@ -137,7 +137,7 @@ Measured on an ASUS Vivobook X1502ZA laptop (Intel Core i7-12700H, 14 cores / 20
 | Beach (`flat.html`, WebGL) | ~65% of one core (~3.2% total CPU) | ~0.5% of one core (~0.02%) |
 | Night (`night.html`, canvas 2D) | ~50% of one core (~2.5% total CPU) | ~0.4% of one core (~0.02%) |
 
-“65%” is the load of **one logical core** out of 20, not the whole CPU. While paused the `requestAnimationFrame` loop stops; icon positions are polled every 2 s and the active window every 1 s. Old map: full rebuild ~124 ms, baking ~9 ms, icon mask rebuild ~11 ms; an ordinary frame only moves ships, birds and carts. Pixel room shows 12 frames of 480×270 at 6 FPS with a cache.
+“65%” is the load of **one logical core** out of 20, not the whole CPU. While paused the `requestAnimationFrame` loop stops. Icon positions are read directly through Gio (`query_info`, no `gio info` process) every 200 ms while the desktop is visible and every 2 s when paused; new/removed files are detected through `Gio.FileMonitor` in ~60 ms. The window list for auto-pause and buttons is cached for 1.2 s and one request serves all monitors; the front layer draws particles from pre-rendered sprites at 20 fps. Old map: full rebuild ~124 ms, baking ~9 ms, icon mask rebuild ~11 ms; an ordinary frame only moves ships, birds and carts. Pixel room shows 12 frames of 480×270 at 6 FPS with a cache.
 
 The scene uses hardware GL via Mesa. Software rendering (`LIBGL_ALWAYS_SOFTWARE=1`) on this machine took ~200% of one core even when paused — avoid it.
 

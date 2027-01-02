@@ -9,6 +9,8 @@
 import json
 import os
 import subprocess
+import threading
+import time
 
 from .base import DesktopAdapter, Platform, covers_desktop_rect
 from .icons_nemo import NemoIcons
@@ -42,6 +44,9 @@ class WaylandPlatform(Platform):
         super().__init__(desktop or WaylandNemoDesktop())
         self._layer_shell = None
         self._button_overlays = {}
+        self._windows_cache = None
+        self._windows_cache_ts = 0.0
+        self._windows_lock = threading.Lock()
         # Масштаб, в котором XWayland отдаёт координаты корня/свойств
         # (обычно максимальный целочисленный scale среди мониторов).
         self._xwayland_scale = 1
@@ -273,9 +278,20 @@ class WaylandPlatform(Platform):
             pass
         return []
 
+    def _windows_snapshot(self, max_age=1.2):
+        with self._windows_lock:
+            now = time.monotonic()
+            if (self._windows_cache is not None and
+                    now - self._windows_cache_ts < max_age):
+                return self._windows_cache
+            wins = self._list_windows()
+            self._windows_cache = wins
+            self._windows_cache_ts = now
+            return wins
+
     def should_pause(self, host):
         skip_types = {1, 2, 6, 9, 10, 11, 12, 15}
-        for win in self._list_windows():
+        for win in self._windows_snapshot():
             if not win.get("focused"):
                 continue
             if win.get("hidden") or win.get("mapped") is False:
@@ -381,7 +397,7 @@ class WaylandPlatform(Platform):
             if (getattr(layer, "button_rect", None) is not None
                     and not getattr(layer, "paused", False)):
                 if windows is None:
-                    windows = self._list_windows()
+                    windows = self._windows_snapshot()
                 self._update_button_overlay(layer, idx, windows)
             else:
                 self._destroy_button_overlay(idx)
@@ -416,6 +432,8 @@ class WaylandPlatform(Platform):
     def _update_button_overlay(self, layer, index=None, windows=None):
         if index is None:
             index = getattr(layer, "index", 0)
+        if windows is None:
+            windows = self._windows_snapshot()
         if (getattr(layer, "button_rect", None) is None or
                 getattr(layer, "paused", False) or self._layer_shell is None):
             self._destroy_button_overlay(index)

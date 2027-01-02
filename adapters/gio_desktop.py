@@ -9,6 +9,7 @@ import configparser
 import os
 import re
 import subprocess
+import time
 from pathlib import Path
 
 
@@ -36,8 +37,15 @@ def xdg_desktop_dir(env=None):
     return home / "Desktop"
 
 
+_MOUNTED_CACHE = (0.0, set())
+
+
 def _mounted_volume_names():
     """Имена томов, которые сейчас реально смонтированы (нижний регистр)."""
+    global _MOUNTED_CACHE
+    now = time.monotonic()
+    if _MOUNTED_CACHE[0] and now - _MOUNTED_CACHE[0] < 10.0:
+        return set(_MOUNTED_CACHE[1])
     names = set()
     try:
         out = subprocess.run(["gio", "mount", "-l"], capture_output=True,
@@ -57,6 +65,7 @@ def _mounted_volume_names():
                 names.add(p.name.lower())
         except OSError:
             pass
+    _MOUNTED_CACHE = (now, set(names))
     return names
 
 
@@ -109,20 +118,14 @@ def gio_positions(paths, attr="metadata::nemo-icon-position"):
     return result
 
 
-def gio_icon_metadata(paths, attr="metadata::nemo-icon-position",
-                      monitor_attr="metadata::monitor"):
-    """[(path, x, y, monitor)] из gio info.
-
-    monitor — индекс монитора Nemo/Caja (0 — основной); позиция x,y
-    отсчитывается от его левого верхнего угла, поэтому для глобальных
-    координат к ней нужно прибавить смещение монитора.
-    """
+def _gio_icon_metadata_cli(paths, attr, monitor_attr):
     if not paths:
         return []
     cmd = ["gio", "info", "-a", attr + "," + monitor_attr] + [
         str(p) for p in paths]
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=10).stdout
+        out = subprocess.run(cmd, capture_output=True, text=True,
+                             timeout=10).stdout
     except Exception:
         return []
     result = []
@@ -157,6 +160,42 @@ def gio_icon_metadata(paths, attr="metadata::nemo-icon-position",
     flush()
     return result
 
+
+def gio_icon_metadata(paths, attr="metadata::nemo-icon-position",
+                      monitor_attr="metadata::monitor"):
+    """[(path, x, y, monitor)] из gvfs-метаданных.
+
+    Использует Gio.File.query_info() напрямую (без запуска процесса
+    gio info на каждый опрос); CLI оставлен как fallback.
+    """
+    if not paths:
+        return []
+    try:
+        import gi
+        gi.require_version("Gio", "2.0")
+        from gi.repository import Gio
+    except Exception:
+        return _gio_icon_metadata_cli(paths, attr, monitor_attr)
+    attrs = attr + "," + monitor_attr
+    attr_re = re.compile(r"\s*(-?\d+)\s*,\s*(-?\d+)")
+    result = []
+    for path in paths:
+        try:
+            info = Gio.File.new_for_path(str(path)).query_info(
+                attrs, Gio.FileQueryInfoFlags.NONE, None)
+        except Exception:
+            continue
+        pos = info.get_attribute_as_string(attr) or ""
+        m = attr_re.match(pos)
+        if not m:
+            continue
+        mon_raw = info.get_attribute_as_string(monitor_attr) or "0"
+        try:
+            mon = int(str(mon_raw).strip())
+        except (TypeError, ValueError):
+            mon = 0
+        result.append((Path(str(path)), int(m.group(1)), int(m.group(2)), mon))
+    return result
 
 def grid_size_from_metadata(meta_path, default=(82, 75)):
     try:

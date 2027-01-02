@@ -6,6 +6,8 @@
 # adapters/x11lib.py (ctypes libX11), без xprop/xwininfo/wmctrl.
 
 import subprocess
+import threading
+import time
 
 from .base import Platform, covers_desktop_rect
 from . import x11lib
@@ -13,6 +15,23 @@ from . import x11lib
 
 class X11Platform(Platform):
     backend = "x11"
+
+    def __init__(self, desktop=None):
+        super().__init__(desktop)
+        self._active_cache = None
+        self._active_cache_ts = 0.0
+        self._active_lock = threading.Lock()
+
+    def _active_info(self, max_age=1.2):
+        with self._active_lock:
+            now = time.monotonic()
+            if (self._active_cache is not None and
+                    now - self._active_cache_ts < max_age):
+                return self._active_cache
+            info = x11lib.get_active_window_info()
+            self._active_cache = info
+            self._active_cache_ts = now
+            return info
 
     def prepare_window(self, host):
         if not getattr(self.desktop, "supported", True):
@@ -202,7 +221,7 @@ class X11Platform(Platform):
         return [x1 - mx, y1 - my, x2 - x1, y2 - y1]
 
     def should_pause(self, host):
-        info = x11lib.get_active_window_info()
+        info = self._active_info()
         if not info:
             return False
         win = info.get("window")

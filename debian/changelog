@@ -1,3 +1,23 @@
+mintland (0.17.0) unstable; urgency=medium
+
+  * Performance, icon updates: adapters/gio_desktop.py now reads gvfs icon
+    metadata via Gio.File.query_info() directly (no `gio info` subprocess per
+    poll; CLI kept as fallback) and caches `gio mount -l` for 10s.
+    ThemeHost watches the desktop directory and desktop-metadata with
+    Gio.FileMonitor (new/removed files refresh after 60ms) and polls icon
+    positions fast (every 200ms) while desktop layers are visible, since gvfs
+    metadata lives in the daemon memory; the 2s fallback remains for paused
+    monitors. Scene debounce reduced from 120ms to 80ms.
+  * Window-state polling caching: WaylandPlatform caches the window list
+    (cinnamon-list-windows/D-Bus) for 1.2s across monitor layers and button
+    overlay checks; X11Platform caches active-window info for 1.2s across
+    layers.
+  * Front layer front.html optimized: pre-rendered glow/star sprites, cached
+    icon outline canvas redrawn only when icons/theme/size changes, no
+    per-frame gradients/shadowBlur, 20 fps cap instead of 30.
+
+ -- Alex <smartor777@gmail.com>  Sat, 02 Jan 2027 16:10:00 +0300
+
 mintland (0.16.1) unstable; urgency=medium
 
   * Hotplug/orphaned desktop icons: after a monitor is disconnected, icons

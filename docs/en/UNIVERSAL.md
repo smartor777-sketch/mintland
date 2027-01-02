@@ -468,3 +468,27 @@ positions align with the icon; auto-pause via `org.kde.taskmanager`: a
 fullscreen XWayland window (`xmessage 1280x800`) logs
 `Mintland wallpaper: pause=1`, closing it logs `pause=0`. Settings restored to
 `night`, VM powered off.
+
+
+## 17. Performance optimization, stage 1 (02.01.2027, v0.17.0)
+
+- **Icons without processes:** `adapters/gio_desktop.py` reads
+  `metadata::<prefix>-icon-position` and `metadata::monitor` via
+  `Gio.File.query_info()` directly (CLI `gio info` kept as fallback);
+  `gio mount -l` is cached for 10 s. Collecting 8 icons takes ~0.6–1 ms
+  instead of spawning `gio info` processes on every poll.
+- **Fast response:** while at least one main layer is not paused, icon
+  positions are polled every 200 ms (2 s fallback when paused); new/removed
+  desktop files are detected by `Gio.FileMonitor` (desktop directory and
+  `desktop-metadata`) with a 60 ms debounce. Scene debounce is reduced from
+  120 ms to 80 ms.
+- **Window-state cache:** the Wayland adapter caches the window list
+  (`cinnamon-list-windows`/D-Bus) for 1.2 s — one request for all monitors and
+  button overlay checks; the X11 adapter caches active-window info similarly.
+- **Front layer:** `front.html` uses pre-rendered glow/star sprites and an
+  offscreen icon-outline cache (redrawn only when icons/theme/size change),
+  removes per-frame gradients and `shadowBlur`, and drops from 30 to 20 fps.
+
+Verified live on Cinnamon Wayland (eDP-1 150%, single monitor): the scene and
+front layer load without errors, desktop file create/delete is handled, and
+`NemoIcons.collect()` returns the current list.

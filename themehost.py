@@ -314,7 +314,7 @@ class ThemeHost:
     # промежуточные кадры перетаскивания, и незаметно при обычных правках.
     # Слой полян пересобирается за 2–6 мс, поэтому дебаунс можно держать
     # коротким: поляна следует за иконкой почти сразу, а не через 0.7 с.
-    ICONS_DEBOUNCE_MS = 120
+    ICONS_DEBOUNCE_MS = 80
 
     def __init__(self, html_path: Path, control_path: Path = None,
                  backend: str = "auto", desktop: str = "auto"):
@@ -343,6 +343,11 @@ class ThemeHost:
         self.front_layers = []
         self._front_wait_t0 = None
         self._front_missing_logged = False
+        self._icon_monitors = []
+        self._icon_watch_paths = set()
+        self._icon_watch_timer = None
+        self._icon_change_recent = 0.0
+        self._icon_last_rects = None
         self._layers_built = False
         self._started = False
         self._rgba_visual = None
@@ -706,6 +711,93 @@ class ThemeHost:
         except Exception as e:
             self._log("monitor-rebuild: %s" % e)
 
+    def _setup_icon_monitors(self):
+        """Событийное обновление списка файлов рабочего стола.
+
+        Позиции иконок Nemo хранит в gvfs-метаданных в памяти демона (на
+        диск они попадают с задержкой), поэтому их изменения ловятся быстрым
+        опросом через Gio; здесь же следим за каталогом рабочего стола и
+        desktop-metadata, чтобы новые/удалённые файлы подхватывались сразу.
+        """
+        if self._icon_monitors:
+            return
+        try:
+            import gi
+            gi.require_version("Gio", "2.0")
+            from gi.repository import Gio
+        except Exception:
+            return
+        def add_monitor(path, is_dir):
+            try:
+                key = str(path)
+                if key in self._icon_watch_paths:
+                    return
+                self._icon_watch_paths.add(key)
+                obj = Gio.File.new_for_path(key)
+                if is_dir:
+                    mon = obj.monitor_directory(
+                        Gio.FileMonitorFlags.WATCH_MOVES, None)
+                else:
+                    mon = obj.monitor_file(Gio.FileMonitorFlags.NONE, None)
+                mon.connect("changed", self._on_icon_meta_changed)
+                self._icon_monitors.append(mon)
+            except Exception:
+                pass
+        icons = getattr(getattr(self.platform, "desktop", None),
+                        "icons", None)
+        if icons is not None:
+            dd = getattr(icons, "desktop_dir", None)
+            if dd and Path(dd).is_dir():
+                add_monitor(dd, True)
+            mp = getattr(icons, "metadata_path", None)
+            if mp and Path(mp).is_file():
+                add_monitor(mp, False)
+        else:
+            for mp in (
+                Path.home() / ".config" / "nemo" / "desktop-metadata",
+                Path.home() / ".config" / "caja" / "desktop-metadata",
+            ):
+                if mp.is_file():
+                    add_monitor(mp, False)
+
+    def _on_icon_meta_changed(self, monitor, file, other, event_type,
+                              *_args):
+        try:
+            base = file.get_basename() if file is not None else ""
+        except Exception:
+            base = ""
+        if base.startswith("."):
+            return
+        self._icon_change_recent = time.monotonic()
+        if self._icon_watch_timer is not None:
+            try:
+                GLib.source_remove(self._icon_watch_timer)
+            except Exception:
+                pass
+        self._icon_watch_timer = GLib.timeout_add(
+            60, self._icon_watch_timeout)
+
+    def _icon_watch_timeout(self):
+        self._icon_watch_timer = None
+        self.poll_icons()
+        return False
+
+    def poll_icons_fast(self):
+        """Быстрый опрос через Gio, пока виден рабочий стол.
+
+        Gio query_info занимает <1 мс на иконку и не запускает процессов,
+        поэтому на видимом мониторе можно опрашивать каждые 200 мс; на паузе
+        (окно перекрыло монитор) остаётся только резервный опрос раз в 2 с.
+        """
+        if self._cleaned or not self.layers:
+            return True
+        visible = any(
+            l.ready and not getattr(l, "paused", False)
+            for l in self.layers)
+        if visible:
+            self.poll_icons()
+        return True
+
     def build_window(self):
         self.backend = detect_backend(self._requested_backend)
         self.platform = make_platform(self.backend, self._requested_desktop)
@@ -716,6 +808,7 @@ class ThemeHost:
         self._rgba_visual = screen.get_rgba_visual() if screen else None
         self._create_layers(initial=True)
         self._watch_display_monitors()
+        self._setup_icon_monitors()
 
         # Порядок слоёв и «дырка» под кнопку применяются после ready от
         # страницы темы (см. on_page_message), когда сцена уже загружена.
@@ -723,6 +816,7 @@ class ThemeHost:
         # Позиции иконок меняются только при перетаскивании — 2 с достаточно.
         # Пауза проверяется раз в секунду, в фоновом потоке.
         GLib.timeout_add(2000, self.poll_icons)
+        GLib.timeout_add(200, self.poll_icons_fast)
         GLib.timeout_add(1000, self.poll_pause)
         GLib.timeout_add(1000, self.poll_monitors)
         GLib.timeout_add(500, self.poll_front)
@@ -962,6 +1056,18 @@ class ThemeHost:
             self._destroy_front_layers()
         except Exception:
             pass
+        if self._icon_watch_timer is not None:
+            try:
+                GLib.source_remove(self._icon_watch_timer)
+            except Exception:
+                pass
+            self._icon_watch_timer = None
+        for mon in self._icon_monitors:
+            try:
+                mon.cancel()
+            except Exception:
+                pass
+        self._icon_monitors = []
         if self._monitor_timer is not None:
             try:
                 GLib.source_remove(self._monitor_timer)
@@ -1148,10 +1254,20 @@ class ThemeHost:
             cb(result)
         return False
 
+    def _icons_ready(self, rects):
+        try:
+            sig = [list(r) for r in rects]
+            if sig != self._icon_last_rects:
+                self._icon_last_rects = sig
+                self._icon_change_recent = time.monotonic()
+        except Exception:
+            pass
+        self._apply_icons(rects)
+
     def poll_icons(self, immediate=False):
         if immediate:
             try:
-                self._apply_icons(self.platform.collect_icons())
+                self._icons_ready(self.platform.collect_icons())
             except Exception:
                 pass
             return True
@@ -1159,7 +1275,7 @@ class ThemeHost:
         return True
 
     def _bg_icons(self, rects):
-        self._apply_icons(rects)
+        self._icons_ready(rects)
 
     def _icons_for_layer(self, layer, rects):
         """Иконки в координатах окна слоя (физ. пиксели этого монитора)."""
